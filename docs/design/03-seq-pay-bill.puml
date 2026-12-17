@@ -17,13 +17,24 @@ database "PostgreSQL" as DB
 
 note over Actor, DB
   Agent flow: Actor is the agent, the customer wallet is debited,
-  agent_account_id is stored on the payment and earns the commission.
+  agent_account_id is stored on the payment and earns 40% of the actual service fee
+  only if the payment completes. Customer limits and velocity apply to the customer.
   All amounts are integer piasters (BIGINT). Config values come from ConfigService.
+  Config defaults: single bill amount 5-10,000 EGP; daily bill-amount limit 5,000 EGP
+  (BASIC) / 30,000 EGP (VERIFIED), reset at midnight Africa/Cairo. Fees are excluded
+  from those limits; Rejected, Failed and Refunded payments do not count toward the
+  daily limit, while Unknown and in-flight payments do. Rejected attempts count toward velocity:
+  more than 5 attempts in 60 seconds blocks the customer for 10 minutes; the triggering
+  attempt is Rejected.
 end note
 
 Actor -> API : POST /payments (Idempotency-Key, serviceId, amount, fields)
 API -> PaySvc : pay(request, idempotencyKey)
-PaySvc -> DB : find idempotency_keys(customer_account_id, idem_key)
+PaySvc -> DB : find idempotency_keys(account_id = customer_account_id, idem_key)
+note right of PaySvc
+  The idempotency scope is the customer account, including when an agent
+  submits the payment on the customer's behalf.
+end note
 
 alt Duplicate key with same payload
   DB --> PaySvc : existing payment
@@ -57,55 +68,71 @@ else New request
       end note
     end
     PaySvc -> Wallet : hold(wallet, payment)
-    Wallet -> DB : lock customer wallet row, compute available from ledger
+    Wallet -> DB : BEGIN; lock customer wallet row, compute available from ledger
 
     alt Insufficient available balance
       Wallet --> PaySvc : INSUFFICIENT_FUNDS
       PaySvc -> DB : payment Initiated -> Rejected + state change + audit log
+      PaySvc -> DB : COMMIT (no ledger movement)
       PaySvc --> API : Rejected (insufficient funds)
       API --> Actor : 422 Rejected
     else Enough balance
-      Wallet -> DB : insert HOLD entries (AVAILABLE -total, HELD +total)
-      PaySvc -> DB : payment Initiated -> FundsHeld
+      Wallet -> DB : insert HOLD entries (AVAILABLE -total, HELD +total) + audit log
+      PaySvc -> DB : payment Initiated -> FundsHeld + state change
+      PaySvc -> DB : COMMIT
       note over PaySvc, DB
-        Commit here. If the app crashes after this point, the recovery job
-        (US-13 / decision #15) resumes the payment with the SAME reference.
+        COMMIT the HOLD entries and FundsHeld state together. If the app crashes
+        after this point, recovery sends the payment with the SAME reference.
+        Every ledger movement group sums to zero.
       end note
       PaySvc -> Factory : forBiller(billerCode)
       Factory --> PaySvc : adapter
-      PaySvc -> DB : payment FundsHeld -> SentToBiller
+      PaySvc -> DB : BEGIN; payment FundsHeld -> SentToBiller + state change; COMMIT
       PaySvc -> Adapter : pay(reference, amount, fields)
       Adapter -> Biller : send payment (unique reference = idempotency key at biller)
 
       alt Biller confirms immediately
         Biller --> Adapter : confirmed
         Adapter --> PaySvc : BillerResult(PAID)
+        PaySvc -> DB : BEGIN
         PaySvc -> Wallet : charge(payment)
-        Wallet -> DB : insert CHARGE (customer HELD -total, biller payable +amount)\nand FEE (platform revenue +fee) entries
-        opt agent payment and fee > 0
-          PaySvc -> Wallet : creditCommission(agentWallet, payment)
-          Wallet -> DB : insert COMMISSION entries (platform revenue -commission, agent AVAILABLE +commission)
-        end
+        Wallet -> DB : insert CHARGE + FEE entries\n(customer HELD -total, biller payable +amount,\nplatform revenue +fee; same group_id) + audit log
         PaySvc -> DB : payment SentToBiller -> Completed + state change + audit log
+        note over PaySvc, DB
+          Commit the Completed state and charge ledger group before notification dispatch.
+          Commission is 40% of the fee actually charged and is credited only now,
+          on Completed; it is zero when a promotion makes the fee zero.
+        end note
+        opt agent payment and actual fee > 0
+          PaySvc -> Wallet : creditCommission(agentWallet, payment)
+          Wallet -> DB : insert COMMISSION entries (platform revenue -commission, agent AVAILABLE +commission) + audit log
+        end
+        PaySvc -> DB : COMMIT
         PaySvc -> Notif : onPaymentEvent(payment, BILLER_CONFIRMED)
-        Notif -> DB : insert SMS + PUSH notifications (type COMPLETED)
+        Notif -> DB : insert SMS + PUSH notifications (type COMPLETED, status PENDING)
+        note right of Notif
+          Dispatch/retry independently (3 retries, then UNDELIVERED).
+          Notification failure never rolls back a Completed payment.
+        end note
         PaySvc --> API : Completed
         API --> Actor : 200 OK (Completed)
       else Biller refuses
         Biller --> Adapter : refused (errorCode)
         Adapter --> PaySvc : BillerResult(FAILED, reason)
-        PaySvc -> DB : payment SentToBiller -> Failed + state change
+        PaySvc -> DB : BEGIN
+        PaySvc -> DB : payment SentToBiller -> Failed + state change + audit log
         PaySvc -> Wallet : release(payment)
-        Wallet -> DB : insert RELEASE entries (HELD -total, AVAILABLE +total) + audit log
+        Wallet -> DB : insert RELEASE entries (HELD -total, AVAILABLE +total, same group_id) + audit log
         PaySvc -> DB : payment Failed -> Refunded + state change
-        PaySvc -> Notif : onPaymentEvent(payment, HOLD_RELEASED)
-        Notif -> DB : insert failure SMS (type FAILED)
-        PaySvc --> API : Failed (hold released, Refunded)
+        PaySvc -> DB : COMMIT
+        PaySvc -> Notif : onPaymentEvent(payment, BILLER_REFUSED)
+        Notif -> DB : insert failure SMS (type FAILED, reason)
+        PaySvc --> API : Refunded (biller failure; hold released)
         API --> Actor : payment failed, money returned
       else Timeout (>10s, config) or async accepted (TopUpNet)
         Biller --> Adapter : timeout / accepted
         Adapter --> PaySvc : BillerResult(UNKNOWN)
-        PaySvc -> DB : payment SentToBiller -> Unknown,\nretry_attempt = 0, next_retry_at = now + 1 min (config)\n(funds stay HELD)
+        PaySvc -> DB : BEGIN; payment SentToBiller -> Unknown + state change + audit log,\nretry_attempt = 0, next_retry_at = now + 1 min (config); COMMIT\n(funds stay HELD)
         PaySvc --> API : 202 Accepted (being processed)
         API --> Actor : being processed (reference)
         note right of PaySvc

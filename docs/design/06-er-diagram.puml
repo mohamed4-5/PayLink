@@ -8,10 +8,19 @@ note as N1
   balances = SUM(ledger_entries.amount_piasters) per wallet and bucket.
   ledger_entries and audit_logs are append-only (no UPDATE / DELETE).
   Every ledger group_id sums to zero across wallets (double-entry).
-  Unique constraints not shown as columns:
-  - idempotency_keys (account_id, idem_key)
-  - wallets: one USER wallet per account; one BILLER_PAYABLE wallet per biller
-  - biller_services (biller_id, code)
+  Unique constraints / indexes not shown as columns:
+  - idempotency_keys: UNIQUE (account_id, idem_key); keys are scoped to the customer account and
+    retained for 24 hours; expired rows are purged/replaced transactionally before key reuse.
+    payment_id is nullable while the request is being processed.
+  - wallets: one USER wallet per account; one BILLER_PAYABLE wallet per biller; one
+    PLATFORM_REVENUE and one EXTERNAL_FUNDING wallet owned by the SYSTEM account.
+  - biller_services: UNIQUE (biller_id, code).
+  - At most one refund_request per payment may have status = APPROVED (partial unique index)
+    to prevent duplicate refund payout; rejected/pending requests remain possible.
+  - wallet.account_id is always present; biller_id is present only for BILLER_PAYABLE wallets.
+  - reconciliation_differences must reference at least a settlement_file_row or a payment.
+  - Enforce each ledger group sum = 0 with a deferred constraint trigger or transaction-level
+    validation; a row-level CHECK cannot validate a cross-row sum.
 end note
 
 entity "accounts" as accounts {
@@ -186,8 +195,8 @@ entity "system_configs" as system_configs {
   * updated_at : TIMESTAMPTZ
 }
 
-accounts ||--|{ wallets : "owns"
-billers ||--o| wallets : "payable wallet"
+accounts ||--o{ wallets : "owns"
+billers ||--|| wallets : "payable wallet"
 wallets ||--o{ ledger_entries : "records"
 payments ||--o{ ledger_entries : "links"
 refund_requests ||--o{ ledger_entries : "links"

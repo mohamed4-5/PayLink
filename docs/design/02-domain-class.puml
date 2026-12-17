@@ -50,7 +50,8 @@ package "Accounts and Wallet" {
     role : Role
     verificationLevel : VerificationLevel
     status : AccountStatus
-    blockedUntil : DateTime
+    blockedUntil : DateTime?
+    createdAt : DateTime
     + isBlocked(now : DateTime) : boolean
     + upgrade() : void
     + block(until : DateTime) : void
@@ -68,7 +69,8 @@ package "Accounts and Wallet" {
     id : UUID
     currency : "EGP"
     kind : WalletKind
-    billerId : UUID   // only for BILLER_PAYABLE
+    billerId : UUID?   // required only for BILLER_PAYABLE; NULL otherwise
+    createdAt : DateTime
     + available() : Money   // SUM(ledger, AVAILABLE)
     + held() : Money        // SUM(ledger, HELD)
   }
@@ -149,17 +151,17 @@ package "Payment Processing" {
   class Payment {
     id : UUID
     reference : string
-    billerReference : string
-    idempotencyKey : string
+    billerReference : string?
     billFields : json
     amount : Money
     fee : Money
     commission : Money
     total : Money
-    failureReason : string
+    failureReason : string?
     retryAttempt : 0..3
-    nextRetryAt : DateTime
+    nextRetryAt : DateTime?
     createdAt : DateTime
+    updatedAt : DateTime
     + state() : PaymentState
     + apply(event : PaymentEvent) : void
   }
@@ -193,19 +195,26 @@ package "Payment Processing" {
     + recoverStuck(paymentId) : void                      // resume FundsHeld / query SentToBiller
     + requestRefund(paymentId, requester) : RefundRequest // Completed payments (Could)
     + approveRefund(requestId, approver) : void
+    + rejectRefund(requestId, approver, reason) : void
   }
 
   class RefundRequest {
     id : UUID
+    requestedBy : UUID
+    decidedBy : UUID?
     status : PENDING | APPROVED | REJECTED
-    reason : string
-    decidedAt : DateTime
+    reason : string?
+    createdAt : DateTime
+    decidedAt : DateTime?
   }
 
   class IdempotencyRecord {
+    id : UUID
+    accountId : UUID   // customer account; unique with key
     key : string
     requestHash : string
-    expiresAt : DateTime
+    expiresAt : DateTime   // 24 hours
+    createdAt : DateTime
   }
   class RetryUnknownCommand <<Command>> {
     paymentId : UUID
@@ -281,10 +290,15 @@ package "Notifications" {
     + retryPending() : void   // max 3 retries then UNDELIVERED
   }
   class Notification {
+    id : UUID
+    paymentId : UUID?
+    recipientAccountId : UUID
     type : COMPLETED | FAILED | REFUNDED
     channel : SMS | PUSH
     status : PENDING | SENT | UNDELIVERED
     attempts : int
+    nextAttemptAt : DateTime?
+    updatedAt : DateTime
   }
 }
 
@@ -296,33 +310,43 @@ package "Reconciliation" {
   class SettlementFile {
     billerId : UUID
     fileDate : Date
+    importedAt : DateTime
   }
   class SettlementFileRow {
-    billerReference : string
+    id : UUID
     paymentReference : string
+    billerReference : string?
     amount : Money
     statusInFile : PAID | FAILED
   }
   class ReconciliationDifference {
+    settlementFileRowId : UUID?
+    paymentId : UUID?
     type : MISSING | EXTRA | AMOUNT_MISMATCH | FAILED_IN_FILE
     status : OPEN | REVIEWED
+    createdAt : DateTime
   }
 }
 
 class AuditRecord <<append-only>> {
-  actor : UUID
-  at : DateTime
+  actorAccountId : UUID?
   action : string
+  targetType : string
+  targetId : string
   reason : string
+  createdAt : DateTime
 }
 class SystemConfig {
   key : string
   value : json
+  updatedAt : DateTime
 }
 
-Account "1" -- "1..*" Wallet : owns >
-Wallet "1" -- "*" LedgerEntry
+Account "1" -- "0..*" Wallet : owns >
+Wallet "1" -- "0..*" LedgerEntry
 LedgerEntry "*" -- "0..1" Payment
+LedgerEntry "*" -- "0..1" RefundRequest
+Biller "1" -- "1" Wallet : payable wallet >
 Account "1" -- "*" Payment : customer >
 Account "0..1" -- "*" Payment : agent >
 Biller "1" -- "*" BillerService
@@ -330,8 +354,11 @@ BillerService "1" -- "*" Payment
 Payment "1" -- "*" PaymentStateChange
 Payment ..> Money
 Payment o-- PaymentState
-Payment "1" -- "0..1" IdempotencyRecord
-Payment "1" -- "*" RefundRequest
+Account "1" -- "*" IdempotencyRecord : scopes >
+Payment "0..1" -- "0..1" IdempotencyRecord : result >
+Payment "1" -- "0..*" RefundRequest
+Account "1" -- "*" RefundRequest : requested by >
+Account "0..1" -- "*" RefundRequest : decides >
 Payment ..> PaymentEvent
 PaymentService ..> Quote
 
@@ -382,11 +409,14 @@ AuditService ..> AuditRecord
 PaymentObserver <|.. NotificationService
 Payment ..> PaymentObserver : notifies >
 NotificationService "1" -- "*" Notification
+Account "1" -- "*" Notification : receives >
+Payment "0..1" -- "*" Notification : triggers >
 
 ReconciliationService ..> BillerAdapterFactory
 ReconciliationService ..> PaymentService
 SettlementFile "1" -- "*" SettlementFileRow
 SettlementFile "1" -- "*" ReconciliationDifference
+SettlementFileRow "1" -- "0..*" ReconciliationDifference
 ReconciliationDifference "*" -- "0..1" Payment
 
 Account --> Role
@@ -397,8 +427,20 @@ LedgerEntry --> EntryType
 LedgerEntry --> Bucket
 
 note bottom of PaymentState
+  Allowed lifecycle: Initiated -> FundsHeld / Rejected; FundsHeld -> SentToBiller;
+  SentToBiller -> Completed / Failed / Unknown; Unknown -> Completed / Failed;
+  Failed -> Refunded. Completed, Rejected and Refunded are final.
   Refunded is reached ONLY from Failed.
   Refund of a Completed payment never changes its state:
   it is a RefundRequest + REFUND / COMMISSION_REVERSAL ledger entries.
+  Agent commission is 40% of the fee actually charged and is credited only on Completed;
+  it is zero when the actual fee is zero and is reversed on an approved Completed refund.
+  Idempotency keys are scoped to the customer account and expire after 24 hours.
+  USER wallets are unique per account; each biller has one BILLER_PAYABLE wallet;
+  PLATFORM_REVENUE and EXTERNAL_FUNDING wallets belong to the SYSTEM account.
+  ElectroCo uses REST/JSON, AquaCo uses XML, and TopUpNet uses asynchronous JSON callbacks.
+  NetCoBatchAdapter is optional stretch scope for daily CSV batches; NetCo has no live inquiry.
+  Simulated-card top-up uses the EXTERNAL_FUNDING wallet as counter-entry; agent-cash
+  top-up debits the agent wallet. No real payment gateway is part of Phase 1.
 end note
 @enduml

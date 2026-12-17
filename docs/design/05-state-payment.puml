@@ -23,7 +23,7 @@ SentToBiller --> Failed : biller refuses payment
 SentToBiller --> Unknown : timeout (>10s) or\nasync pending (TopUpNet)
 
 Unknown --> Completed : later confirmation\n(callback / retry / settlement)
-Unknown --> Failed : later refusal or\nnot found in settlement
+Unknown --> Failed : later refusal or\nreconciliation confirms not paid
 
 Failed --> Refunded : held funds released\nto wallet via ledger
 
@@ -52,5 +52,6 @@ note bottom of Completed
   Completed stays Completed even after a refund.
   A refund of a Completed payment is a RefundRequest +
   REFUND / COMMISSION_REVERSAL ledger entries, not a state change.
+  Agent commission is 40% of the actual fee and is credited only on Completed.
 end note
 @enduml
