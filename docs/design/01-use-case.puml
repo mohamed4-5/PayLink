@@ -16,7 +16,6 @@ actor "Billers\n(ElectroCo, AquaCo,\nTopUpNet, NetCo)" as Biller <<external>>
 actor "SMS / Push\nprovider" as Notifier <<external>>
 actor "Timer / Scheduler" as Timer <<system>>
 
-
 rectangle "PayLink backend" {
 
   package "Accounts and Wallet" {
@@ -37,8 +36,10 @@ rectangle "PayLink backend" {
     usecase "Handle payment timeout / unknown result" as UC_UNK
     usecase "Receive biller callback" as UC_CB
     usecase "Pay on behalf of customer" as UC_AGP
-    usecase "Request refund" as UC_RFQ
-    usecase "Approve refund" as UC_RFA
+    usecase "Refund failed payment (release hold)" as UC_RFF
+    usecase "Request refund (Completed payment)" as UC_RFQ
+    usecase "Approve / reject refund (Completed payment)" as UC_RFA
+    usecase "Retry unknown payments\nand recover stuck payments" as UC_RTY
   }
 
   package "Fees, Fraud and Support" {
@@ -49,7 +50,8 @@ rectangle "PayLink backend" {
   }
 
   package "Notifications, Admin and Reporting" {
-    usecase "Send receipt / failure message" as UC_NOT
+    usecase "Send receipt / failure / refund message" as UC_NOT
+    usecase "Retry failed notifications" as UC_NRT
     usecase "Edit configuration" as UC_CFG
     usecase "Read audit log" as UC_AUD
     usecase "Run reconciliation" as UC_REC
@@ -66,8 +68,12 @@ Customer --> UC_INQ
 Customer --> UC_PAY
 Customer --> UC_RFQ
 
-' --- Agent-specific capability ---
+' --- Agent capabilities (agent also uses the customer-facing ones) ---
 Agent --> UC_AGP : pays on behalf of customers
+Agent --> UC_TOP : cash top-up for customers
+Agent --> UC_BRO
+Agent --> UC_INQ
+Agent --> UC_WAL : own wallet and commission
 
 ' --- Back office ---
 UC_SRC <-- Support
@@ -83,20 +89,28 @@ UC_AUD <-- Admin
 UC_REC <-- Finance
 UC_AUD <-- Finance
 
+' Duplicate callbacks are ignored and logged (US-14).
+' Reconciliation flags Failed-in-file rows for Support and resolves Unknown payments.
 ' --- System-triggered ---
 Timer --> UC_UNK : no biller response within timeout
+Timer --> UC_RTY : retry after 1, 5, 15 min;\nrecover FundsHeld / SentToBiller
+Timer --> UC_NRT : retry up to 3 times
 
 ' --- Includes ---
 UC_PAY ..> UC_FRD : <<include>>
 UC_PAY ..> UC_FEE : <<include>>
 UC_PAY ..> UC_NOT : <<include>>
 UC_AGP ..> UC_PAY : <<include>>
+UC_RFF ..> UC_PAY : <<extend>>\n{biller refusal / definitive failure}
+UC_RFF ..> UC_NOT : <<include>>
+UC_NRT ..> UC_NOT : <<include>>
 
-' Add this if an inquiry is mandatory before every payment:
-' UC_PAY ..> UC_INQ : <<include>>
+' Inquiry is optional for the customer (decision #26): no include from UC_PAY.
+' Exception: services flagged requireExactAmount (AquaCo) call inquire() inside Pay a bill.
 
 ' --- Extends (with their conditions) ---
 UC_UNK ..> UC_PAY : <<extend>>\n{payment result unknown / timed out}
+UC_CB ..> UC_UNK : <<extend>>\n{late result for an Unknown payment}
 
 ' --- External system links ---
 UC_INQ <-- Biller

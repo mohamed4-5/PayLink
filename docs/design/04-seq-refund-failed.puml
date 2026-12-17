@@ -13,13 +13,17 @@ note over Actor, DB
   Rules:
   - Unknown payments are NEVER auto-refunded.
   - Failed -> Refunded releases held funds with ledger entries (no balance column).
+  - Detailed view of the same release operation in Pay Bill; never a second release.
+  - The failed-payment receipt is type FAILED; REFUNDED is for an approved refund
+    of a previously Completed payment.
   - Refunded is a final state and is reachable ONLY from Failed.
   - Refund of a Completed payment is a different flow (refund_requests table,
-    REFUND + COMMISSION_REVERSAL entries, payment stays Completed) - Could priority.
+    REFUND + COMMISSION_REVERSAL entries, payment stays Completed). This is separate from failed-payment hold release.
 end note
 
-Actor -> PaySvc : refundFailedPayment(paymentId, reason)
-PaySvc -> DB : BEGIN; SELECT payment FOR UPDATE (locks payment and wallet row)
+Actor -> PaySvc : refundFailedPayment(paymentId, reason)\n(note: idempotent; release happens only once)
+PaySvc -> DB : BEGIN; SELECT payment FOR UPDATE
+PaySvc -> DB : SELECT customer wallet FOR UPDATE (serialize wallet movements)
 
 alt Payment state is Unknown
   PaySvc -> DB : ROLLBACK
@@ -31,7 +35,7 @@ else Payment state is Failed
   PaySvc -> DB : payment Failed -> Refunded + payment_state_changes
   PaySvc -> DB : COMMIT
   PaySvc -> Notif : onPaymentEvent(payment, HOLD_RELEASED)
-  Notif -> DB : insert SMS / PUSH notification (type REFUNDED, status PENDING)
+  Notif -> DB : insert failure SMS (type FAILED, reason, status PENDING)
   Notif -> Notif : dispatch (retry up to 3x, then UNDELIVERED)
   note right of Notif
     Notification failure never rolls back
