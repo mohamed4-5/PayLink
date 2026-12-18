@@ -74,30 +74,9 @@ export function compareSettlement(
       continue;
     }
 
-    if (IN_FLIGHT.has(p.state)) {
-      resolutions.push({
-        paymentId: p.id,
-        reference: p.reference,
-        status: r.status,
-        ...(r.status === 'PAID' && r.billerReference
-          ? { billerReference: r.billerReference }
-          : {}),
-      });
-    } else if (r.status === 'PAID' && NOT_COMPLETED.has(p.state)) {
-      differences.push({
-        type: 'PAID_AT_BILLER_NOT_COMPLETED',
-        paymentReference: p.reference,
-        paymentId: p.id,
-        details: { paylinkState: p.state, billerReference: r.billerReference },
-      });
-    } else if (r.status === 'FAILED' && p.state === 'COMPLETED') {
-      differences.push({
-        type: 'FAILED_AT_BILLER_COMPLETED_AT_PAYLINK',
-        paymentReference: p.reference,
-        paymentId: p.id,
-        details: { paylinkState: p.state },
-      });
-    }
+    const outcome = classifyMatchedRow(r, p);
+    if (outcome?.kind === 'resolution') resolutions.push(outcome.value);
+    if (outcome?.kind === 'difference') differences.push(outcome.value);
 
     if (r.status === 'PAID' && r.amountPiasters !== p.amountPiasters) {
       differences.push({
@@ -127,6 +106,51 @@ export function compareSettlement(
   }
 
   return { differences, resolutions };
+}
+
+type RowOutcome =
+  | { readonly kind: 'resolution'; readonly value: Resolution }
+  | { readonly kind: 'difference'; readonly value: Difference }
+  | null;
+
+/** Decides what a settlement row means for the PayLink payment it matches. */
+function classifyMatchedRow(r: SettlementRow, p: PaymentSnapshot): RowOutcome {
+  if (IN_FLIGHT.has(p.state)) {
+    return {
+      kind: 'resolution',
+      value: {
+        paymentId: p.id,
+        reference: p.reference,
+        status: r.status,
+        ...(r.status === 'PAID' && r.billerReference
+          ? { billerReference: r.billerReference }
+          : {}),
+      },
+    };
+  }
+  if (r.status === 'PAID' && NOT_COMPLETED.has(p.state)) {
+    return {
+      kind: 'difference',
+      value: {
+        type: 'PAID_AT_BILLER_NOT_COMPLETED',
+        paymentReference: p.reference,
+        paymentId: p.id,
+        details: { paylinkState: p.state, billerReference: r.billerReference },
+      },
+    };
+  }
+  if (r.status === 'FAILED' && p.state === 'COMPLETED') {
+    return {
+      kind: 'difference',
+      value: {
+        type: 'FAILED_AT_BILLER_COMPLETED_AT_PAYLINK',
+        paymentReference: p.reference,
+        paymentId: p.id,
+        details: { paylinkState: p.state },
+      },
+    };
+  }
+  return null;
 }
 
 const CSV_HEADER = ['payment_reference', 'biller_reference', 'amount_egp', 'status'];
