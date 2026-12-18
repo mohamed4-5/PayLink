@@ -38,29 +38,36 @@ async function waitFor(url: string, timeoutMs = 10_000): Promise<void> {
 export async function startStack(): Promise<TestStack> {
   const port = 4100 + Math.floor(Math.random() * 800);
   const mockUrl = `http://127.0.0.1:${port}`;
-  const mock: ChildProcess = spawn(process.execPath, [join(process.cwd(), 'mock-billers', 'server.mjs')], {
-    env: {
-      ...process.env,
-      PORT: String(port),
-      AQUACO_MIN_LATENCY_MS: '0',
-      AQUACO_MAX_LATENCY_MS: '50',
-      TOPUPNET_CALLBACK_DELAY_MS: '600000',
+  const mock: ChildProcess = spawn(
+    process.execPath,
+    [join(process.cwd(), 'mock-billers', 'server.mjs')],
+    {
+      env: {
+        ...process.env,
+        PORT: String(port),
+        AQUACO_MIN_LATENCY_MS: '0',
+        AQUACO_MAX_LATENCY_MS: '50',
+        TOPUPNET_CALLBACK_DELAY_MS: '600000',
+      },
+      stdio: 'ignore',
     },
-    stdio: 'ignore',
-  });
+  );
   await waitFor(`${mockUrl}/health`);
 
   process.env.MOCK_BILLERS_URL = mockUrl;
   process.env.BILLER_TIMEOUT_MS = String(SCALED_TIMEOUT_MS);
   process.env.BILLER_CALLBACK_TOKEN = 'test-callback-token';
   process.env.ELECTROCO_API_VERSION ??= 'v2';
-  process.env.JWT_SECRET ??= 'paylink-ci-testing-secret-2026-not-for-production';
+  process.env.JWT_SECRET ??=
+    'paylink-ci-testing-secret-2026-not-for-production';
   process.env.ADMIN_PHONE = '+201999999999';
   process.env.ADMIN_PASSWORD = 'E2E-Admin-Pass-2026';
 
   // Imported after the environment is set, because module wiring reads it.
   const { AppModule } = await import('../../src/app.module.js');
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const moduleRef = await Test.createTestingModule({
+    imports: [AppModule],
+  }).compile();
   const app = moduleRef.createNestApplication<INestApplication<App>>();
   await app.init();
 
@@ -96,7 +103,11 @@ export async function newCustomer(stack: TestStack, topUpPiasters = '100000') {
   const reg = await stack
     .http()
     .post('/auth/register')
-    .send({ name: 'Test Customer', phone: uniquePhone(), password: 'Customer-Pass-2026' })
+    .send({
+      name: 'Test Customer',
+      phone: uniquePhone(),
+      password: 'Customer-Pass-2026',
+    })
     .expect(201);
   const token: string = reg.body.access_token;
   if (topUpPiasters !== '0') {
@@ -104,7 +115,11 @@ export async function newCustomer(stack: TestStack, topUpPiasters = '100000') {
       .http()
       .post('/topups')
       .set('authorization', `Bearer ${token}`)
-      .send({ method: 'CARD', amountPiasters: topUpPiasters, cardNumber: '4111111111111111' })
+      .send({
+        method: 'CARD',
+        amountPiasters: topUpPiasters,
+        cardNumber: '4111111111111111',
+      })
       .expect(201);
   }
   return { token, id: reg.body.account.id as string };

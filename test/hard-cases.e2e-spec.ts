@@ -29,12 +29,21 @@ async function ledgerFor(reference: string) {
      WHERE p.reference = $1 GROUP BY le.entry_type`,
     [reference],
   );
-  return Object.fromEntries(r.rows.map((x) => [x.entry_type, Number(x.groups)]));
+  return Object.fromEntries(
+    r.rows.map((x) => [x.entry_type, Number(x.groups)]),
+  );
 }
 
 async function wallet(token: string) {
-  const res = await stack.http().get('/wallets/me').set('authorization', `Bearer ${token}`).expect(200);
-  return { available: BigInt(res.body.available_piasters), held: BigInt(res.body.held_piasters) };
+  const res = await stack
+    .http()
+    .get('/wallets/me')
+    .set('authorization', `Bearer ${token}`)
+    .expect(200);
+  return {
+    available: BigInt(res.body.available_piasters),
+    held: BigInt(res.body.held_piasters),
+  };
 }
 
 async function setNotificationRetryImmediate() {
@@ -64,13 +73,25 @@ describe('Hard cases (brief section 2.7)', () => {
   it('1. the same payment sent twice gives one payment and one charge', async () => {
     const c = await newCustomer(stack);
     const send = () =>
-      stack.http().post('/payments').set('authorization', `Bearer ${c.token}`).set('idempotency-key', 'hc1-key').send(electro());
+      stack
+        .http()
+        .post('/payments')
+        .set('authorization', `Bearer ${c.token}`)
+        .set('idempotency-key', 'hc1-key')
+        .send(electro());
     const first = await send().expect(200);
     const second = await send().expect(200);
     expect(second.body.replayed).toBe(true);
     expect(second.body.payment.reference).toBe(first.body.payment.reference);
-    expect(await ledgerFor(first.body.payment.reference)).toEqual({ HOLD: 1, CHARGE: 1, FEE: 1 });
-    const count = await db.query(`SELECT COUNT(*)::int AS n FROM payments WHERE customer_account_id = $1`, [c.id]);
+    expect(await ledgerFor(first.body.payment.reference)).toEqual({
+      HOLD: 1,
+      CHARGE: 1,
+      FEE: 1,
+    });
+    const count = await db.query(
+      `SELECT COUNT(*)::int AS n FROM payments WHERE customer_account_id = $1`,
+      [c.id],
+    );
     expect(count.rows[0].n).toBe(1);
     expect((await wallet(c.token)).available).toBe(100_000n - 35_250n);
   });
@@ -79,12 +100,24 @@ describe('Hard cases (brief section 2.7)', () => {
     const c = await newCustomer(stack);
     const results = await Promise.all(
       Array.from({ length: 20 }, () =>
-        stack.http().post('/payments').set('authorization', `Bearer ${c.token}`).set('idempotency-key', 'hc1b-key').send(electro()),
+        stack
+          .http()
+          .post('/payments')
+          .set('authorization', `Bearer ${c.token}`)
+          .set('idempotency-key', 'hc1b-key')
+          .send(electro()),
       ),
     );
-    const references = new Set(results.filter((r) => r.status === 200).map((r) => r.body.payment.reference));
+    const references = new Set(
+      results
+        .filter((r) => r.status === 200)
+        .map((r) => r.body.payment.reference),
+    );
     expect(references.size).toBe(1);
-    const count = await db.query(`SELECT COUNT(*)::int AS n FROM payments WHERE customer_account_id = $1`, [c.id]);
+    const count = await db.query(
+      `SELECT COUNT(*)::int AS n FROM payments WHERE customer_account_id = $1`,
+      [c.id],
+    );
     expect(count.rows[0].n).toBe(1);
     expect((await wallet(c.token)).available).toBe(100_000n - 35_250n);
   });
@@ -104,7 +137,10 @@ describe('Hard cases (brief section 2.7)', () => {
       expect(res.body.payment.state).toBe('UNKNOWN');
       expect(res.body.message).toMatch(/being processed/i);
       expect(res.body.payment.nextRetryAt).not.toBeNull();
-      expect(await wallet(c.token)).toEqual({ available: 100_000n - 35_250n, held: 35_250n });
+      expect(await wallet(c.token)).toEqual({
+        available: 100_000n - 35_250n,
+        held: 35_250n,
+      });
       expect(await ledgerFor(res.body.payment.reference)).toEqual({ HOLD: 1 });
     } finally {
       await stack.control('electroco', { latencyMs: 0 });
@@ -130,7 +166,9 @@ describe('Hard cases (brief section 2.7)', () => {
         .get(`/payments/${res.body.payment.reference}`)
         .set('authorization', `Bearer ${c.token}`)
         .expect(200);
-      expect(history.body.stateHistory.map((h: { toState: string }) => h.toState)).toEqual([
+      expect(
+        history.body.stateHistory.map((h: { toState: string }) => h.toState),
+      ).toEqual([
         'INITIATED',
         'FUNDS_HELD',
         'SENT_TO_BILLER',
@@ -140,7 +178,9 @@ describe('Hard cases (brief section 2.7)', () => {
       expect(await wallet(c.token)).toEqual({ available: 100_000n, held: 0n });
       await drainNotifications();
       const state = await stack.mockState();
-      const sms = state.sent.sms.find((m: { text: string }) => m.text.includes(res.body.payment.reference));
+      const sms = state.sent.sms.find((m: { text: string }) =>
+        m.text.includes(res.body.payment.reference),
+      );
       expect(sms?.text).toMatch(/failed: Water account is closed/);
     } finally {
       await stack.control('aquaco', { mode: 'ok' });
@@ -151,7 +191,12 @@ describe('Hard cases (brief section 2.7)', () => {
     const c = await newCustomer(stack, '40000'); // 400 EGP, each payment needs 352.50
     const results = await Promise.all(
       ['hc4-a', 'hc4-b'].map((key) =>
-        stack.http().post('/payments').set('authorization', `Bearer ${c.token}`).set('idempotency-key', key).send(electro()),
+        stack
+          .http()
+          .post('/payments')
+          .set('authorization', `Bearer ${c.token}`)
+          .set('idempotency-key', key)
+          .send(electro()),
       ),
     );
     const states = results.map((r) => r.body.payment.state).sort();
@@ -177,7 +222,11 @@ describe('Hard cases (brief section 2.7)', () => {
         .expect(200);
       expect(res.body.payment.state).toBe('COMPLETED');
       await drainNotifications();
-      const n = await db.query<{ channel: string; status: string; attempts: number }>(
+      const n = await db.query<{
+        channel: string;
+        status: string;
+        attempts: number;
+      }>(
         `SELECT n.channel, n.status, n.attempts FROM notifications n JOIN payments p ON p.id = n.payment_id
          WHERE p.reference = $1 ORDER BY n.channel`,
         [res.body.payment.reference],
@@ -218,7 +267,11 @@ describe('Hard cases (brief section 2.7)', () => {
     );
     expect(audit.rows[0].n).toBe(1);
     // A callback without the shared token is refused.
-    await stack.http().post('/payments/callbacks/TOPUP_NET').send({ ref: reference, status: 'failed' }).expect(401);
+    await stack
+      .http()
+      .post('/payments/callbacks/TOPUP_NET')
+      .send({ ref: reference, status: 'failed' })
+      .expect(401);
   });
 
   it('7. the settlement file lists a payment PayLink has as Failed: flagged for support', async () => {
@@ -238,7 +291,9 @@ describe('Hard cases (brief section 2.7)', () => {
       await stack.control('aquaco', { mode: 'ok' });
     }
     const admin = await adminToken(stack);
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+    const today = new Date().toLocaleDateString('en-CA', {
+      timeZone: 'Africa/Cairo',
+    });
     const upload = await stack
       .http()
       .post('/reconciliation/settlement-files')
@@ -253,13 +308,18 @@ describe('Hard cases (brief section 2.7)', () => {
     await stack.app.get(ReconciliationService).runOnce();
     const report = await stack
       .http()
-      .get(`/reconciliation/settlement-files/${upload.body.settlementFileId}/report`)
+      .get(
+        `/reconciliation/settlement-files/${upload.body.settlementFileId}/report`,
+      )
       .set('authorization', `Bearer ${admin}`)
       .expect(200);
     expect(report.body.file.status).toBe('PROCESSED');
     expect(report.body.differences).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ payment_reference: reference, diff_type: 'PAID_AT_BILLER_NOT_COMPLETED' }),
+        expect.objectContaining({
+          payment_reference: reference,
+          diff_type: 'PAID_AT_BILLER_NOT_COMPLETED',
+        }),
       ]),
     );
   });
@@ -269,7 +329,10 @@ describe('Hard cases (brief section 2.7)', () => {
     const gasCo: BillerAdapter = {
       billerCode: 'GAS_CO',
       inquire: async () => ({ amountPiasters: 12_000n }),
-      pay: async (p) => ({ status: 'PAID', billerReference: `GAS-${p.reference.slice(-6)}` }),
+      pay: async (p) => ({
+        status: 'PAID',
+        billerReference: `GAS-${p.reference.slice(-6)}`,
+      }),
       queryStatus: async () => ({ status: 'PAID' }),
     };
     stack.app.get(BillerGatewayService).registerAdapter(gasCo);
@@ -277,7 +340,9 @@ describe('Hard cases (brief section 2.7)', () => {
     // The new configuration: catalog rows through the admin API.
     const admin = await adminToken(stack);
     const code = 'GAS_CO';
-    const exists = await db.query(`SELECT 1 FROM billers WHERE code = $1`, [code]);
+    const exists = await db.query(`SELECT 1 FROM billers WHERE code = $1`, [
+      code,
+    ]);
     if (!exists.rows.length) {
       await stack
         .http()
@@ -294,7 +359,13 @@ describe('Hard cases (brief section 2.7)', () => {
               category: 'WATER',
               minAmountPiasters: '500',
               maxAmountPiasters: '1000000',
-              inputFields: { gasMeter: { label: 'Gas meter', required: true, pattern: '^[0-9]{6}$' } },
+              inputFields: {
+                gasMeter: {
+                  label: 'Gas meter',
+                  required: true,
+                  pattern: '^[0-9]{6}$',
+                },
+              },
             },
           ],
         })
@@ -307,7 +378,12 @@ describe('Hard cases (brief section 2.7)', () => {
       .post('/payments')
       .set('authorization', `Bearer ${c.token}`)
       .set('idempotency-key', 'hc8-key')
-      .send({ billerCode: code, serviceCode: 'GAS_BILL', amountPiasters: '12000', billFields: { gasMeter: '123456' } })
+      .send({
+        billerCode: code,
+        serviceCode: 'GAS_BILL',
+        amountPiasters: '12000',
+        billFields: { gasMeter: '123456' },
+      })
       .expect(200);
     expect(res.body.payment.state).toBe('COMPLETED');
     expect(res.body.payment.feePiasters).toBe('250');
