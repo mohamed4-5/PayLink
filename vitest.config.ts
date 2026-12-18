@@ -20,6 +20,7 @@ export default defineConfig({
         'src/modules/biller-integration/**/*.ts',
         'src/modules/notifications/**/*.ts',
         'src/modules/reconciliation/**/*.ts',
+        'src/modules/events/**/*.ts',
         'src/modules/payment-processing/payment-state-machine.ts',
         'src/modules/payment-processing/idempotency.helper.ts',
         'src/modules/payment-processing/retry-unknown.command.ts',

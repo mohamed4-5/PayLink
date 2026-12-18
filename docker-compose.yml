@@ -13,6 +13,16 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   electroco:
     build: ./mocks/electroco
     environment:
@@ -65,8 +75,12 @@ services:
       AQUACO_URL: http://aquaco:4002
       TOPUPNET_URL: http://topupnet:4003
       ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:-electroco-dev-hmac-secret-2026}
+      REDIS_URL: redis://redis:6379
+      EVENT_BUS_ASYNC: "true"
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       electroco:
         condition: service_healthy
@@ -79,3 +93,23 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-paylink_pass}@db:5432/${POSTGRES_DB:-paylink_db}
+      JWT_SECRET: ${JWT_SECRET:-paylink-local-dev-jwt-secret-2026-minimum-32-chars}
+      REDIS_URL: redis://redis:6379
+      EVENT_BUS_WORKER: "true"
+      ELECTROCO_URL: http://electroco:4001
+      AQUACO_URL: http://aquaco:4002
+      TOPUPNET_URL: http://topupnet:4003
+      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:-electroco-dev-hmac-secret-2026}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy

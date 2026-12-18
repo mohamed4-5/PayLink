@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Inject,
   Injectable,
   Module,
   NotFoundException,
@@ -22,6 +23,7 @@ import { RolesGuard } from '../../accounts/roles.guard.js';
 import type { AuthUser } from '../../accounts/accounts.types.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { AuditService } from '../../shared/audit.service.js';
+import { EVENT_BUS_PORT, type EventBusPort } from '../events/event-bus.js';
 import { PaymentOrchestrator } from '../payment-processing/payment-orchestrator.js';
 import { PaymentModule } from '../payment-processing/payment.module.js';
 import { PaymentStatus } from '../payment-processing/payment-state-machine.js';
@@ -118,6 +120,7 @@ export class ReconciliationService {
     @Optional() private readonly database?: DatabaseService,
     @Optional() private readonly audit?: AuditService,
     @Optional() private readonly paymentOrchestrator?: PaymentOrchestrator,
+    @Optional() @Inject(EVENT_BUS_PORT) private readonly eventBus?: EventBusPort,
   ) {}
 
   async importAndReconcile(
@@ -302,6 +305,19 @@ export class ReconciliationService {
       targetId: fileId,
       reason: `Matched=${matchedCount}, ResolvedUnknown=${resolvedUnknowns.length}, Differences=${differences.length}`,
       createdAt: now,
+    });
+    await this.eventBus?.publish({
+      id: randomUUID(),
+      topic: 'reconciliation.completed',
+      occurredAt: now.toISOString(),
+      payload: {
+        fileId,
+        billerCode,
+        fileDate: input.fileDate,
+        matchedCount,
+        resolvedUnknownCount: resolvedUnknowns.length,
+        differencesCount: differences.length,
+      },
     });
 
     return report;

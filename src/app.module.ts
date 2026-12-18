@@ -14,11 +14,13 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { ReconciliationModule } from './modules/reconciliation/reconciliation.service.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { OpenApiModule } from './openapi/openapi.module.js';
+import { EventsModule } from './modules/events/events.module.js';
 
 @Module({
   imports: [
     DatabaseModule,
     SharedModule,
+    EventsModule,
     PaymentModule,
     AccountsModule,
     LedgerModule,

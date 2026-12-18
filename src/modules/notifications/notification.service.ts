@@ -1,8 +1,19 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../database/database.service.js';
 import { ConfigService } from '../../shared/config.service.js';
 import { Money } from '../../shared/money.js';
+import {
+  EVENT_BUS_PORT,
+  type DomainEvent,
+  type EventBusPort,
+} from '../events/event-bus.js';
 import type {
   NotificationPort,
   PaymentNotificationEvent,
@@ -55,7 +66,9 @@ export interface PaymentObserver {
 }
 
 @Injectable()
-export class NotificationService implements NotificationPort, PaymentObserver {
+export class NotificationService
+  implements NotificationPort, PaymentObserver, OnModuleInit
+{
   private readonly logger = new Logger(NotificationService.name);
   private readonly records: NotificationRecord[] = [];
   private readonly provider: NotificationProvider;
@@ -64,8 +77,30 @@ export class NotificationService implements NotificationPort, PaymentObserver {
     private readonly configService: ConfigService,
     @Optional() private readonly database?: DatabaseService,
     @Optional() provider?: NotificationProvider,
+    @Optional() @Inject(EVENT_BUS_PORT) private readonly eventBus?: EventBusPort,
   ) {
     this.provider = provider ?? new ConsoleNotificationProvider();
+  }
+
+  onModuleInit(): void {
+    if (!this.eventBus || process.env.EVENT_BUS_WORKER !== 'true') {
+      return;
+    }
+    const handler = async (evt: DomainEvent) => {
+      const p = evt.payload;
+      await this.dispatchLocal({
+        paymentId: String(p.paymentId),
+        recipientAccountId: String(p.recipientAccountId),
+        reference: String(p.reference),
+        type: evt.topic === 'payment.completed' ? 'COMPLETED' : 'FAILED',
+        amountPiasters: BigInt(String(p.amountPiasters)),
+        totalPiasters: BigInt(String(p.totalPiasters)),
+        reason: typeof p.reason === 'string' ? p.reason : undefined,
+        occurredAt: new Date(evt.occurredAt),
+      });
+    };
+    this.eventBus.subscribe('payment.completed', handler);
+    this.eventBus.subscribe('payment.failed', handler);
   }
 
   async notify(event: PaymentNotificationEvent): Promise<void> {
@@ -73,6 +108,45 @@ export class NotificationService implements NotificationPort, PaymentObserver {
   }
 
   async onPaymentEvent(event: PaymentNotificationEvent): Promise<void> {
+    if (event.type === 'UNKNOWN') {
+      return;
+    }
+    const topic =
+      event.type === 'COMPLETED' ? 'payment.completed' : 'payment.failed';
+
+    if (this.eventBus && process.env.EVENT_BUS_ASYNC === 'true') {
+      await this.eventBus.publish({
+        id: randomUUID(),
+        topic,
+        occurredAt: event.occurredAt.toISOString(),
+        payload: {
+          paymentId: event.paymentId,
+          recipientAccountId: event.recipientAccountId,
+          reference: event.reference,
+          amountPiasters: event.amountPiasters.toString(),
+          totalPiasters: event.totalPiasters.toString(),
+          reason: event.reason ?? null,
+        },
+      });
+      return;
+    }
+
+    await this.dispatchLocal(event);
+    await this.eventBus?.publish({
+      id: randomUUID(),
+      topic,
+      occurredAt: event.occurredAt.toISOString(),
+      payload: {
+        paymentId: event.paymentId,
+        recipientAccountId: event.recipientAccountId,
+        reference: event.reference,
+        amountPiasters: event.amountPiasters.toString(),
+        totalPiasters: event.totalPiasters.toString(),
+      },
+    });
+  }
+
+  private async dispatchLocal(event: PaymentNotificationEvent): Promise<void> {
     if (event.type === 'UNKNOWN') {
       return;
     }
