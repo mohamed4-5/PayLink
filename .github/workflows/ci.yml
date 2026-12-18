@@ -1,4 +1,4 @@
-name: CI Pipeline
+name: CI/CD Pipeline
 
 on:
   push:
@@ -65,4 +65,42 @@ jobs:
         run: npm run test:e2e
 
       - name: Build Docker Image
-        run: docker build -t paylink:ci .
+        run: docker build -t paylink:${{ github.sha }} .
+
+  deploy:
+    needs: build-and-test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Build Tagged Release Image
+        run: |
+          docker build -t paylink:${{ github.sha }} -t paylink:latest .
+
+      - name: Deploy Stack with Docker Compose
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker compose up -d --build --wait
+
+      - name: Run Post-Deploy Health Checks
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS http://localhost:3000/health && curl -fsS http://localhost:3000/openapi.json >/dev/null; then
+              echo "PayLink app health check passed"
+              curl -fsS http://localhost:4001/health
+              curl -fsS http://localhost:4002/health
+              curl -fsS http://localhost:4003/health
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+
+      - name: Cleanup Ephemeral Runner Containers
+        if: always()
+        run: docker compose down -v

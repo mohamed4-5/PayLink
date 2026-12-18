@@ -13,7 +13,46 @@ services:
       timeout: 5s
       retries: 5
 
+  electroco:
+    build: ./mocks/electroco
+    environment:
+      PORT: 4001
+      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:-electroco-dev-hmac-secret-2026}
+    ports:
+      - "4001:4001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  aquaco:
+    build: ./mocks/aquaco
+    environment:
+      PORT: 4002
+    ports:
+      - "4002:4002"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  topupnet:
+    build: ./mocks/topupnet
+    environment:
+      PORT: 4003
+      PAYLINK_CALLBACK_URL: http://app:3000/payments/callbacks/TOPUPNET
+    ports:
+      - "4003:4003"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4003/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   app:
+    image: paylink:${IMAGE_TAG:-latest}
     build: .
     ports:
       - "3000:3000"
@@ -21,6 +60,22 @@ services:
       NODE_ENV: production
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-paylink_pass}@db:5432/${POSTGRES_DB:-paylink_db}
+      JWT_SECRET: ${JWT_SECRET:-paylink-local-dev-jwt-secret-2026-minimum-32-chars}
+      ELECTROCO_URL: http://electroco:4001
+      AQUACO_URL: http://aquaco:4002
+      TOPUPNET_URL: http://topupnet:4003
+      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:-electroco-dev-hmac-secret-2026}
     depends_on:
       db:
         condition: service_healthy
+      electroco:
+        condition: service_healthy
+      aquaco:
+        condition: service_healthy
+      topupnet:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
