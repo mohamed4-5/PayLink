@@ -49,7 +49,12 @@ async function runInProcessLoadTest() {
 
   // Stub global fetch with realistic 1ms mock biller JSON/HMAC response (no socket bind required)
   globalThis.fetch = async (input) => {
-    const url = typeof input === 'string' ? input : input.toString();
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
     if (url.endsWith('/v2/bills/pay')) {
       return new Response(
         JSON.stringify({ outcome: 'PAID', provider_tx_id: `ELECV2-${Date.now()}` }),
