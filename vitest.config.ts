@@ -1,12 +1,20 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  // Resolves the path aliases declared in tsconfig.json, including the ones
-  // added by `nest g library`. Requires Vite 8, which ships this option.
   resolve: { tsconfigPaths: true },
   test: {
     globals: true,
     root: './',
     include: ['**/*.spec.ts'],
+    coverage: {
+      provider: 'v8',
+      include: [
+        'src/accounts/**/*.service.ts',
+        'src/wallets/**/*.service.ts',
+        'src/topups/**/*.service.ts',
+        'src/ledger/**/*.service.ts',
+      ],
+      exclude: ['**/*.spec.ts'],
+    },
   },
 });
