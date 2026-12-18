@@ -22,7 +22,12 @@ describe('BillerIntegration (Adapter + Factory)', () => {
   beforeEach(async () => {
     config = new ConfigService();
     await config.set('billers_registry', {
-      ELECTROCO: { baseUrl: 'http://electroco:4001', timeoutMs: 5000, apiVersion: 'v1' },
+      ELECTROCO: {
+        baseUrl: 'http://electroco:4001',
+        timeoutMs: 5000,
+        apiVersion: 'v2',
+        signingSecret: 'electroco-dev-hmac-secret-2026',
+      },
       AQUACO: { baseUrl: 'http://aquaco:4002', timeoutMs: 5000 },
       TOPUPNET: { baseUrl: 'http://topupnet:4003', timeoutMs: 5000 },
     });
@@ -34,19 +39,19 @@ describe('BillerIntegration (Adapter + Factory)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('ElectroCo v1 adapter handles inquire, pay, and query in EGP pounds', async () => {
+  it('ElectroCo v2 adapter handles inquire, pay, and query in signed piasters', async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = urlOf(input);
-      if (url.endsWith('/v1/inquire')) {
-        return new Response(JSON.stringify({ amountEgp: '150.00' }), { status: 200 });
+      if (url.endsWith('/v2/bills/query')) {
+        return new Response(JSON.stringify({ due_piasters: '15000' }), { status: 200 });
       }
-      if (url.endsWith('/v1/pay')) {
-        const body = JSON.parse(bodyText(init) || '{}') as { amountEgp: string; ref: string };
-        expect(body.amountEgp).toBe('150.00');
-        expect(body.ref).toBe('R1');
-        return new Response(JSON.stringify({ status: 'PAID', billerRef: 'ELEC-123' }), { status: 200 });
+      if (url.endsWith('/v2/bills/pay')) {
+        const body = JSON.parse(bodyText(init) || '{}') as { amount_piasters: string; clientTxId: string };
+        expect(body.amount_piasters).toBe('15000');
+        expect(body.clientTxId).toBe('R1');
+        return new Response(JSON.stringify({ outcome: 'PAID', provider_tx_id: 'ELEC-123' }), { status: 200 });
       }
-      return new Response(JSON.stringify({ status: 'PAID', billerRef: 'ELEC-123' }), { status: 200 });
+      return new Response(JSON.stringify({ outcome: 'PAID', provider_tx_id: 'ELEC-123' }), { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
 

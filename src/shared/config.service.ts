@@ -84,7 +84,9 @@ export const DEFAULT_SYSTEM_CONFIGS: Readonly<Record<string, unknown>> = {
     ELECTROCO: {
       baseUrl: process.env.ELECTROCO_URL ?? 'http://localhost:4001',
       timeoutMs: 10000,
-      apiVersion: 'v1',
+      apiVersion: 'v2',
+      signingSecret:
+        process.env.ELECTROCO_SIGNING_SECRET ?? 'electroco-dev-hmac-secret-2026',
     },
     AQUACO: {
       baseUrl: process.env.AQUACO_URL ?? 'http://localhost:4002',
