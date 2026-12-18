@@ -43,3 +43,15 @@ Autonomous engineering decisions taken while auditing and completing PayLink Pha
 
 12. **Zero floating-point math anywhere:**
     All monetary values use `Money` value object wrapping `bigint` piasters. Percentage fee uses exact integer half-up rounding: `(amount * rateBps + 5000n) / 10000n`. Agent commission uses exact integer half-up rounding: `(fee * commissionBps + 5000n) / 10000n`.
+
+13. **Reconciliation `Unknown` resolution and daily report endpoint:**
+    Added `resolveFromReconciliation` on `PaymentOrchestrator` so `ReconciliationService` resolves `Unknown` payments from settlement files (`PAID` -> `Completed` after verifying amount match, `FAILED` -> `Failed -> Refunded`), and added `GET /reconciliation/daily` (plus OpenAPI update).
+
+14. **Event-driven evolution with dual-mode `EventBusPort`:**
+    Implemented `EventsModule` (`InProcessEventBus` default + `RedisStreamsEventBus` over RESP2 TCP when `REDIS_URL` is set) and `src/worker.ts` + `Dockerfile.worker` + `redis:7-alpine` in `docker-compose.yml`. Using `EVENT_BUS_ASYNC=true` on `app` and `EVENT_BUS_WORKER=true` on `worker` preserves synchronous unit tests without breaking any existing callers.
+
+15. **Load test dual mode (Docker HTTP + in-process benchmark):**
+    Created `test/load-test.mjs` supporting both `--url=http://localhost:3000` (for Docker Compose runs) and in-process `PaymentOrchestrator` + `ElectroCoAdapter` benchmarking when Docker/TCP sockets are unavailable in the sandbox.
+
+16. **CI coverage enforcement & CD health-checked compose deploy:**
+    Updated `.github/workflows/ci.yml` to run `npm run test:cov` (enforcing >= 70% domain coverage) and added a `deploy` job on `main` deploying via `docker compose up -d --build --wait` and verifying `/health`, `/openapi.json`, and mock biller health endpoints.
