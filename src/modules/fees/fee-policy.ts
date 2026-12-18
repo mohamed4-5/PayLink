@@ -1,9 +1,12 @@
+import { basisPointsOf, parsePiasters } from '../../shared/money.js';
+
 /**
  * Fee calculation for PayLink (brief section 2.6).
  *
  * Pattern: Strategy. Each biller category maps to one FeeStrategy
- * (fixed, percentage with minimum, tiered). A promotion is applied on top as a
- * decorator so that no strategy needs to know about promotions.
+ * (fixed, percentage with minimum, tiered). A promotion rule is applied on top
+ * so that no strategy needs to know about promotions; createFeeStrategy is the
+ * factory that turns configuration into strategies.
  * All money is in integer piasters (bigint), never floating point.
  */
 
@@ -33,8 +36,7 @@ export class PercentageFeeStrategy implements FeeStrategy {
     }
   }
   feeFor(amountPiasters: bigint): bigint {
-    // half-up rounding to the nearest piaster
-    const fee = (amountPiasters * this.rateBps + 5_000n) / 10_000n;
+    const fee = basisPointsOf(amountPiasters, this.rateBps);
     return fee < this.minFeePiasters ? this.minFeePiasters : fee;
   }
 }
@@ -70,7 +72,7 @@ export class TieredFeeStrategy implements FeeStrategy {
   }
 }
 
-/** Decorator: waives the fee of one biller during a promotion window. */
+/** Promotion rule: waives the fee of one biller during a time window. */
 export class PromotionFeeDecorator {
   constructor(
     private readonly billerCode: string,
@@ -147,12 +149,7 @@ export interface PolicyQuote {
   readonly promotionApplied: boolean;
 }
 
-function toPiasters(value: string, field: string): bigint {
-  if (typeof value !== 'string' || !/^\d+$/.test(value)) {
-    throw new Error(`Invalid piaster value for ${field}: ${String(value)}`);
-  }
-  return BigInt(value);
-}
+const toPiasters = parsePiasters;
 
 /** Factory: builds the strategy for one configured rule. */
 export function createFeeStrategy(rule: FeeRuleConfig): FeeStrategy {
@@ -221,7 +218,7 @@ export class FeePolicy {
     const feePiasters = promotionApplied ? 0n : strategy.feeFor(request.amountPiasters);
     const commissionPiasters =
       request.hasAgent && feePiasters > 0n
-        ? (feePiasters * this.commissionBps + 5_000n) / 10_000n
+        ? basisPointsOf(feePiasters, this.commissionBps)
         : 0n;
     return {
       amountPiasters: request.amountPiasters,
