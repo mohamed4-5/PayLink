@@ -30,7 +30,7 @@ Detailed before/after refactorings and prompts are in [docs/patterns.md](pattern
 Migrating ElectroCo from v1 (pounds, unsigned) to v2 (piasters, renamed fields `/v2/bills/*`, HMAC-SHA256 signed via `ConfigService`) required changes **only** to `electroco.adapter.ts`, `config.service.ts`, `mocks/electroco/server.mjs`, and ElectroCo tests (`docs/change-request-electroco-v2.md`).
 
 ## 5. Testing, Hard Cases, and Measured Coverage
-- **Unit & Integration Suite (`npm run test:cov`):** **22 test files, 107 tests passed**, **0 lint warnings/errors**.
+- **Unit & Integration Suite (`npm run test:cov`):** **22 test files, 108 tests passed**, **0 lint warnings/errors**.
 - **Measured Domain Coverage (Vitest V8):** **80.64% Statements**, **67.80% Branches**, **86.29% Functions**, **81.09% Lines** (CI enforces `>= 70%` lines/statements/functions in `vitest.config.ts`).
 - **All 8 Hard Cases (`test/hard-cases.spec.ts`):** 8/8 passing (`test_hard_case_1_duplicate_payment` through `test_hard_case_8_add_new_biller_adapter_and_config_only`).
 - **In-Process Load Benchmark (`test/load-test.mjs --duration=5 --rps=100`):** 500/500 completed in 5.03s (**99.36 req/s**, p50 = 14.94 ms, p95 = 18.54 ms, p99 = 18.84 ms). *(See `docs/known-gaps.md` for Docker/HTTP load-test note.)*
