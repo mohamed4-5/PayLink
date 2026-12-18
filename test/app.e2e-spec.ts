@@ -6,7 +6,7 @@ import { AppModule } from './../src/app.module.js';
 import { DatabaseService } from './../src/database/database.service.js';
 
 describe('PayLink API (e2e)', () => {
-  let app: INestApplication<App>;
+  let app: INestApplication<App> | undefined;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -18,11 +18,13 @@ describe('PayLink API (e2e)', () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    if (app) {
+      await app.close();
+    }
   });
 
   it('GET /health should return OK', async () => {
-    await request(app.getHttpServer())
+    await request(app!.getHttpServer())
       .get('/health')
       .expect(200)
       .expect({ status: 'ok' });
@@ -33,7 +35,7 @@ describe('PayLink API (e2e)', () => {
     const password = 'E2E-Test-Password-2026!';
 
     // 1. Register
-    const registerResponse = await request(app.getHttpServer())
+    const registerResponse = await request(app!.getHttpServer())
       .post('/auth/register')
       .send({
         name: 'E2E Test User',
@@ -51,7 +53,7 @@ describe('PayLink API (e2e)', () => {
     expect(registerToken).toEqual(expect.any(String));
 
     // 2. Verify wallet creation in the database
-    const database = app.get(DatabaseService);
+    const database = app!.get(DatabaseService);
 
     const walletResult = await database.query<{
       id: string;
@@ -74,7 +76,7 @@ describe('PayLink API (e2e)', () => {
     expect(walletResult.rows[0].currency).toBe('EGP');
 
     // 3. Login
-    const loginResponse = await request(app.getHttpServer())
+    const loginResponse = await request(app!.getHttpServer())
       .post('/auth/login')
       .send({
         phone,
@@ -88,7 +90,7 @@ describe('PayLink API (e2e)', () => {
     const accessToken = loginResponse.body.access_token;
 
     // 4. Access protected profile endpoint
-    const profileResponse = await request(app.getHttpServer())
+    const profileResponse = await request(app!.getHttpServer())
       .get('/auth/me')
       .set('Authorization', `Bearer ${accessToken}`)
       .expect(200);
@@ -106,12 +108,12 @@ describe('PayLink API (e2e)', () => {
       password: 'E2E-Test-Password-2026!',
     };
 
-    await request(app.getHttpServer())
+    await request(app!.getHttpServer())
       .post('/auth/register')
       .send(user)
       .expect(201);
 
-    await request(app.getHttpServer())
+    await request(app!.getHttpServer())
       .post('/auth/register')
       .send(user)
       .expect(409);

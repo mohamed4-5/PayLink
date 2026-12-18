@@ -19,6 +19,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://paylink:paylink_pass@localhost:5432/paylink_db
+      JWT_SECRET: paylink-ci-testing-secret-2026-not-for-production
 
     services:
       postgres:
