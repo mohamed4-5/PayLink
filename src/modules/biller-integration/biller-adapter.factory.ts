@@ -37,6 +37,11 @@ export class BillerAdapterFactory {
     > = ADAPTER_CREATORS,
   ) {}
 
+  /** Plug-in point: registers the adapter of a newly added biller. */
+  register(adapter: BillerAdapter): void {
+    this.cache.set(adapter.billerCode, adapter);
+  }
+
   supportedBillers(): string[] {
     return Object.keys(this.creators);
   }

@@ -29,6 +29,9 @@ export const up = (pgm) => {
       ON outbox_events(topic, available_at)
       WHERE status = 'PENDING';
 
+    -- History rows written in the same transaction share a timestamp; seq keeps their order.
+    ALTER TABLE payment_state_changes ADD COLUMN seq BIGSERIAL;
+
     ALTER TABLE accounts ADD COLUMN email VARCHAR(160);
 
     ALTER TABLE audit_logs ADD COLUMN metadata JSONB;
@@ -142,5 +145,6 @@ export const down = (pgm) => {
     ALTER TABLE notifications DROP COLUMN IF EXISTS message;
     ALTER TABLE audit_logs DROP COLUMN IF EXISTS metadata;
     ALTER TABLE accounts DROP COLUMN IF EXISTS email;
+    ALTER TABLE payment_state_changes DROP COLUMN IF EXISTS seq;
   `);
 };

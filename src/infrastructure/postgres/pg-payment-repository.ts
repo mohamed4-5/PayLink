@@ -237,7 +237,7 @@ export class PgPaymentRepository implements PaymentRepositoryPort {
     }>(
       undefined,
       `SELECT id, payment_id, from_state, to_state, reason, changed_at
-       FROM payment_state_changes WHERE payment_id = $1 ORDER BY changed_at, id`,
+       FROM payment_state_changes WHERE payment_id = $1 ORDER BY changed_at, seq`,
       [paymentId],
     );
     return result.rows.map((r) => ({

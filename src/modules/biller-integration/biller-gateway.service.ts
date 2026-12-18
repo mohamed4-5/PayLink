@@ -8,7 +8,7 @@ import type {
   BillerQueryRequest,
   BillerResponse,
 } from '../payment-processing/ports.js';
-import type { TranslatedCallback } from './biller-adapter.js';
+import type { BillerAdapter, TranslatedCallback } from './biller-adapter.js';
 import { BillerAdapterFactory } from './biller-adapter.factory.js';
 import {
   billerConfigFromEnv,
@@ -28,6 +28,11 @@ export class BillerGatewayService implements BillerGatewayPort {
   constructor() {
     this.config = billerConfigFromEnv();
     this.factory = new BillerAdapterFactory(this.config);
+  }
+
+  /** Registers an adapter at runtime (used for plugging in a new biller). */
+  registerAdapter(adapter: BillerAdapter): void {
+    this.factory.register(adapter);
   }
 
   inquire(request: BillerInquiryRequest): Promise<BillerInquiryResponse> {

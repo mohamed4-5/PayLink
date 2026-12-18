@@ -37,7 +37,7 @@ export class PaymentQueriesService {
     if (!p) throw new NotFoundException(`Payment not found: ${reference}`);
     const [history, ledger, notifications, audit, refunds] = await Promise.all([
       this.database.query(
-        `SELECT from_state, to_state, reason, changed_at FROM payment_state_changes WHERE payment_id = $1 ORDER BY changed_at, id`,
+        `SELECT from_state, to_state, reason, changed_at FROM payment_state_changes WHERE payment_id = $1 ORDER BY changed_at, seq`,
         [p.id],
       ),
       this.database.query(
