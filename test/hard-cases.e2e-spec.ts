@@ -199,7 +199,9 @@ describe('Hard cases (brief section 2.7)', () => {
           .send(electro()),
       ),
     );
-    const states = results.map((r) => r.body.payment.state).sort((a: string, b: string) => a.localeCompare(b));
+    const states = results
+      .map((r) => r.body.payment.state)
+      .sort((a: string, b: string) => a.localeCompare(b));
     expect(states).toEqual(['COMPLETED', 'REJECTED']);
     const rejected = results.find((r) => r.body.payment.state === 'REJECTED');
     expect(rejected?.body.payment.failureReason).toMatch(/INSUFFICIENT_FUNDS/);
