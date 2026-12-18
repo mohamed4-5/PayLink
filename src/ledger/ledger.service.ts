@@ -103,16 +103,24 @@ export class LedgerService {
 
     const walletKinds = new Map<string, string>();
 
+    // Only customer/agent (USER) wallets are row-locked: their balance must never
+    // go negative. System wallets (platform revenue, biller payable) are not
+    // balance-checked, and locking them would serialise every payment.
     for (const walletId of walletIds) {
       const result = await client.query<{
         id: string;
         kind: string;
       }>(
         `
-          SELECT id, kind
-          FROM wallets
-          WHERE id = $1
-          FOR UPDATE
+          WITH locked_user_wallet AS (
+            SELECT id FROM wallets
+            WHERE id = $1 AND kind = 'USER'
+            FOR UPDATE
+          )
+          SELECT w.id, w.kind
+          FROM wallets w
+          LEFT JOIN locked_user_wallet l ON l.id = w.id
+          WHERE w.id = $1
         `,
         [walletId],
       );
