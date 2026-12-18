@@ -6,6 +6,11 @@ import { PaymentModule } from './modules/payment-processing/payment.module.js';
 
 @Module({
   imports: [DatabaseModule, PaymentModule],
+import { AccountsModule } from './accounts/accounts.module.js';
+import { LedgerModule } from './ledger/ledger.module.js';
+
+@Module({
+  imports: [DatabaseModule, AccountsModule, LedgerModule],
   controllers: [AppController],
   providers: [AppService],
 })
