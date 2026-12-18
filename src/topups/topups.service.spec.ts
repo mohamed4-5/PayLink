@@ -1,8 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  BadRequestException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TopUpsService } from './topups.service.js';
 
 describe('TopUpsService', () => {
@@ -58,7 +55,7 @@ describe('TopUpsService', () => {
         return { rows: [{ config_value: [] }] };
       }
 
-      if (sql.includes("kind = $1")) {
+      if (sql.includes('kind = $1')) {
         return { rows: [{ id: 'system-wallet' }] };
       }
 
@@ -246,12 +243,14 @@ describe('TopUpsService', () => {
       }
       if (sql.includes("config_key = 'topup_fee'")) {
         return {
-          rows: [{
-            config_value: {
-              rate_bps: -1,
-              min_fee_piasters: '100',
+          rows: [
+            {
+              config_value: {
+                rate_bps: -1,
+                min_fee_piasters: '100',
+              },
             },
-          }],
+          ],
         };
       }
       return { rows: [{ id: 'wallet-1' }] };

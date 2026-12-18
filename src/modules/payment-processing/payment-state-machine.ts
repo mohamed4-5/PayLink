@@ -66,7 +66,10 @@ export interface PaymentState {
 abstract class BasePaymentState implements PaymentState {
   abstract readonly status: PaymentStatus;
   abstract readonly isFinal: boolean;
-  protected abstract readonly eventMap: ReadonlyMap<PaymentEvent, PaymentStatus>;
+  protected abstract readonly eventMap: ReadonlyMap<
+    PaymentEvent,
+    PaymentStatus
+  >;
   private cachedAllowedTargets: ReadonlySet<PaymentStatus> | null = null;
 
   private getAllowedTargets(): ReadonlySet<PaymentStatus> {

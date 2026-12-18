@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { basisPointsOf, egpToPiasters, parsePiasters, piastersToEgp } from './money.js';
+import {
+  basisPointsOf,
+  egpToPiasters,
+  parsePiasters,
+  piastersToEgp,
+} from './money.js';
 
 describe('money helpers', () => {
   it('computes basis points with half-up rounding', () => {

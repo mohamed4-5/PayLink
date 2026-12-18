@@ -51,7 +51,8 @@ export class TieredFeeStrategy implements FeeStrategy {
   readonly kind = 'TIERED';
   private readonly tiers: readonly FeeTier[];
   constructor(tiers: readonly FeeTier[]) {
-    if (tiers.length === 0) throw new Error('Tiered fee needs at least one tier');
+    if (tiers.length === 0)
+      throw new Error('Tiered fee needs at least one tier');
     this.tiers = [...tiers].sort((a, b) => {
       if (a.upToPiasters === null) return 1;
       if (b.upToPiasters === null) return -1;
@@ -168,12 +169,16 @@ export function createFeeStrategy(rule: FeeRuleConfig): FeeStrategy {
       return new TieredFeeStrategy(
         rule.tiers.map((t) => ({
           upToPiasters:
-            t.upToPiasters === null ? null : toPiasters(t.upToPiasters, 'upToPiasters'),
+            t.upToPiasters === null
+              ? null
+              : toPiasters(t.upToPiasters, 'upToPiasters'),
           feePiasters: toPiasters(t.feePiasters, 'feePiasters'),
         })),
       );
     default:
-      throw new Error(`Unknown fee rule type: ${(rule as { type: string }).type}`);
+      throw new Error(
+        `Unknown fee rule type: ${(rule as { type: string }).type}`,
+      );
   }
 }
 
@@ -194,28 +199,46 @@ export class FeePolicy {
       config.agentCommissionBps < 0 ||
       config.agentCommissionBps > 10_000
     ) {
-      throw new Error('agentCommissionBps must be an integer between 0 and 10000');
+      throw new Error(
+        'agentCommissionBps must be an integer between 0 and 10000',
+      );
     }
     let promotion: PromotionFeeDecorator | null = null;
     if (config.promotion) {
       const startsAt = new Date(config.promotion.startsAt);
       const endsAt = new Date(config.promotion.endsAt);
-      if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt < startsAt) {
+      if (
+        Number.isNaN(startsAt.getTime()) ||
+        Number.isNaN(endsAt.getTime()) ||
+        endsAt < startsAt
+      ) {
         throw new Error('Promotion needs valid startsAt <= endsAt');
       }
-      promotion = new PromotionFeeDecorator(config.promotion.billerCode, startsAt, endsAt);
+      promotion = new PromotionFeeDecorator(
+        config.promotion.billerCode,
+        startsAt,
+        endsAt,
+      );
     }
-    return new FeePolicy(strategies, BigInt(config.agentCommissionBps), promotion);
+    return new FeePolicy(
+      strategies,
+      BigInt(config.agentCommissionBps),
+      promotion,
+    );
   }
 
   quote(request: PolicyQuoteRequest): PolicyQuote {
     const strategy = this.strategies.get(request.category.toUpperCase());
     if (!strategy) {
-      throw new Error(`No fee rule configured for category ${request.category}`);
+      throw new Error(
+        `No fee rule configured for category ${request.category}`,
+      );
     }
     const promotionApplied =
       this.promotion?.applies(request.billerCode, request.at) ?? false;
-    const feePiasters = promotionApplied ? 0n : strategy.feeFor(request.amountPiasters);
+    const feePiasters = promotionApplied
+      ? 0n
+      : strategy.feeFor(request.amountPiasters);
     const commissionPiasters =
       request.hasAgent && feePiasters > 0n
         ? basisPointsOf(feePiasters, this.commissionBps)

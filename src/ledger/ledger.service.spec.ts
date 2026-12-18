@@ -21,9 +21,7 @@ describe('LedgerService', () => {
       transaction: vi.fn(async (callback) => callback(mockClient)),
     };
 
-    service = new LedgerService(
-      database as unknown as DatabaseService,
-    );
+    service = new LedgerService(database as unknown as DatabaseService);
   });
 
   it('should record a balanced transaction', async () => {
@@ -123,9 +121,7 @@ describe('LedgerService', () => {
         rows: [{ id: 'wallet-2', kind: 'EXTERNAL_FUNDING' }],
       })
       .mockResolvedValueOnce({
-        rows: [
-          { bucket: 'AVAILABLE', balance: '5000' },
-        ],
+        rows: [{ bucket: 'AVAILABLE', balance: '5000' }],
       });
 
     await expect(

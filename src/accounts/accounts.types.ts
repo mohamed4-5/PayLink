@@ -1,10 +1,5 @@
 export type AccountRole =
-  | 'CUSTOMER'
-  | 'AGENT'
-  | 'SUPPORT'
-  | 'ADMIN'
-  | 'FINANCE'
-  | 'SYSTEM';
+  'CUSTOMER' | 'AGENT' | 'SUPPORT' | 'ADMIN' | 'FINANCE' | 'SYSTEM';
 
 export interface AuthUser {
   sub: string;

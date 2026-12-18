@@ -44,11 +44,7 @@ describe('AccountsService', () => {
       createUserWallet: vi.fn().mockResolvedValue(undefined),
     };
 
-    service = new AccountsService(
-      database,
-      jwtService,
-      walletsService,
-    );
+    service = new AccountsService(database, jwtService, walletsService);
 
     vi.mocked(bcrypt.hash).mockResolvedValue('hashed-password' as never);
     vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
@@ -122,7 +118,9 @@ describe('AccountsService', () => {
   describe('login', () => {
     it('logs in with valid credentials', async () => {
       database.query.mockResolvedValue({
-        rows: [{ ...account, password_hash: 'hashed-password', blocked_until: null }],
+        rows: [
+          { ...account, password_hash: 'hashed-password', blocked_until: null },
+        ],
       });
 
       const result = await service.login({
@@ -162,12 +160,14 @@ describe('AccountsService', () => {
 
     it('rejects blocked account', async () => {
       database.query.mockResolvedValue({
-        rows: [{
-          ...account,
-          status: 'BLOCKED',
-          password_hash: 'hash',
-          blocked_until: null,
-        }],
+        rows: [
+          {
+            ...account,
+            status: 'BLOCKED',
+            password_hash: 'hash',
+            blocked_until: null,
+          },
+        ],
       });
 
       await expect(
@@ -189,9 +189,9 @@ describe('AccountsService', () => {
     it('rejects unavailable account', async () => {
       database.query.mockResolvedValue({ rows: [] });
 
-      await expect(
-        service.getProfile(account.id),
-      ).rejects.toThrow(UnauthorizedException);
+      await expect(service.getProfile(account.id)).rejects.toThrow(
+        UnauthorizedException,
+      );
     });
   });
 });

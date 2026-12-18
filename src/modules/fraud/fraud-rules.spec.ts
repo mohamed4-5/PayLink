@@ -53,17 +53,21 @@ describe('Fraud checks as a chain of responsibility', () => {
   });
 
   it('rejects amounts below 5 EGP and above 10,000 EGP', () => {
-    expect(chain.evaluate({ amountPiasters: 499n, now }, facts()).ruleName).toBe(
-      'AmountRangeRule',
-    );
+    expect(
+      chain.evaluate({ amountPiasters: 499n, now }, facts()).ruleName,
+    ).toBe('AmountRangeRule');
     expect(
       chain.evaluate({ amountPiasters: 1_000_001n, now }, facts()).ruleName,
     ).toBe('AmountRangeRule');
-    expect(chain.evaluate({ amountPiasters: 500n, now }, facts()).passed).toBe(true);
+    expect(chain.evaluate({ amountPiasters: 500n, now }, facts()).passed).toBe(
+      true,
+    );
     // 10,000 EGP is above the basic daily limit, so use a verified account here
     expect(
-      chain.evaluate({ amountPiasters: 1_000_000n, now }, facts({ verificationLevel: 'VERIFIED' }))
-        .passed,
+      chain.evaluate(
+        { amountPiasters: 1_000_000n, now },
+        facts({ verificationLevel: 'VERIFIED' }),
+      ).passed,
     ).toBe(true);
   });
 
@@ -81,13 +85,19 @@ describe('Fraud checks as a chain of responsibility', () => {
     expect(
       chain.evaluate(
         { amountPiasters: 100_000n, now },
-        facts({ verificationLevel: 'VERIFIED', spentTodayPiasters: 1_000_000n }),
+        facts({
+          verificationLevel: 'VERIFIED',
+          spentTodayPiasters: 1_000_000n,
+        }),
       ).passed,
     ).toBe(true);
     expect(
       chain.evaluate(
         { amountPiasters: 100_000n, now },
-        facts({ verificationLevel: 'VERIFIED', spentTodayPiasters: 2_950_000n }),
+        facts({
+          verificationLevel: 'VERIFIED',
+          spentTodayPiasters: 2_950_000n,
+        }),
       ).ruleName,
     ).toBe('DailyLimitRule');
   });
@@ -106,8 +116,10 @@ describe('Fraud checks as a chain of responsibility', () => {
 
   it('allows exactly 5 payments within 60 seconds', () => {
     expect(
-      chain.evaluate({ amountPiasters: 1_000n, now }, facts({ paymentsInVelocityWindow: 5 }))
-        .passed,
+      chain.evaluate(
+        { amountPiasters: 1_000n, now },
+        facts({ paymentsInVelocityWindow: 5 }),
+      ).passed,
     ).toBe(true);
   });
 

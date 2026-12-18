@@ -155,7 +155,9 @@ describe('FeePolicy (section 2.6 fee rules)', () => {
     expect(() =>
       FeePolicy.fromConfig({
         ...DEFAULT_FEE_RULES,
-        byCategory: { WATER: { type: 'PERCENTAGE', rateBps: -1, minFeePiasters: '0' } },
+        byCategory: {
+          WATER: { type: 'PERCENTAGE', rateBps: -1, minFeePiasters: '0' },
+        },
       }),
     ).toThrow();
   });

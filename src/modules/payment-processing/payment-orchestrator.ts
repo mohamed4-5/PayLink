@@ -80,17 +80,18 @@ export type ResolutionSource = 'LIVE' | 'CALLBACK' | 'RECOVERY';
 interface OutcomeResolution {
   readonly payment: PaymentRecord;
   readonly outcome:
-    | 'APPLIED'
-    | 'IGNORED_DUPLICATE'
-    | 'ALREADY_RESOLVED'
-    | 'STILL_UNKNOWN';
+    'APPLIED' | 'IGNORED_DUPLICATE' | 'ALREADY_RESOLVED' | 'STILL_UNKNOWN';
   readonly notifyType?: 'COMPLETED' | 'FAILED';
   readonly failureReason?: string;
 }
 
 type InquiryOutcome =
   | { readonly ok: true; readonly amountPiasters: bigint }
-  | { readonly ok: false; readonly reason: string; readonly auditAction: string };
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      readonly auditAction: string;
+    };
 
 const SYSTEM_CLOCK: ClockPort = {
   now: () => new Date(),
@@ -106,8 +107,10 @@ export class PaymentOrchestrator {
   constructor(
     private readonly stateMachine: PaymentStateMachine,
     @Inject(WALLET_PORT) private readonly wallet: WalletPort,
-    @Inject(BILLER_GATEWAY_PORT) private readonly billerGateway: BillerGatewayPort,
-    @Inject(BILLER_CATALOG_PORT) private readonly billerCatalog: BillerCatalogPort,
+    @Inject(BILLER_GATEWAY_PORT)
+    private readonly billerGateway: BillerGatewayPort,
+    @Inject(BILLER_CATALOG_PORT)
+    private readonly billerCatalog: BillerCatalogPort,
     @Inject(IDEMPOTENCY_PORT) private readonly idempotency: IdempotencyPort,
     @Inject(AUDIT_PORT) private readonly audit: AuditPort,
     @Inject(FRAUD_CHECK_PORT) private readonly fraudCheck: FraudCheckPort,
@@ -115,9 +118,13 @@ export class PaymentOrchestrator {
     @Inject(PAYMENT_REPOSITORY_PORT)
     private readonly paymentRepo: PaymentRepositoryPort,
     @Inject(TRANSACTION_PORT) private readonly txManager: TransactionPort,
-    @Optional() @Inject(NOTIFICATION_PORT) private readonly notification?: NotificationPort,
+    @Optional()
+    @Inject(NOTIFICATION_PORT)
+    private readonly notification?: NotificationPort,
     @Optional() @Inject(CLOCK_PORT) clock?: ClockPort,
-    @Optional() @Inject(PAYMENT_CONFIG) config?: Partial<PaymentProcessingConfig>,
+    @Optional()
+    @Inject(PAYMENT_CONFIG)
+    config?: Partial<PaymentProcessingConfig>,
   ) {
     this.clock = clock ?? SYSTEM_CLOCK;
     this.config = {
@@ -565,6 +572,32 @@ export class PaymentOrchestrator {
     );
   }
 
+  /**
+   * Applies a result learned from a settlement file (reconciliation). Used for
+   * Unknown payments that the biller confirms, or that the file shows were
+   * never received once the retries are exhausted (brief section 2.5).
+   */
+  async resolveFromReconciliation(
+    reference: string,
+    status: 'PAID' | 'FAILED',
+    billerReference?: string,
+  ): Promise<PaymentRecord> {
+    const resolution = await this.resolveBillerOutcome(
+      reference,
+      {
+        status,
+        ...(billerReference ? { billerReference } : {}),
+        message:
+          status === 'PAID'
+            ? 'Confirmed by settlement file'
+            : 'Biller has no record of this payment (reconciliation)',
+      },
+      'RECOVERY',
+    );
+    await this.emitNotificationIfNeeded(resolution);
+    return resolution.payment;
+  }
+
   async handleBillerCallback(
     rawCallback: BillerCallbackCommand,
   ): Promise<CallbackHandlingResult> {
@@ -646,7 +679,9 @@ export class PaymentOrchestrator {
           accountLockId: lookup.customerAccountId,
           referenceLockId: lookup.reference,
         },
-        async (tx): Promise<{ payment: PaymentRecord; shouldNotify: boolean }> => {
+        async (
+          tx,
+        ): Promise<{ payment: PaymentRecord; shouldNotify: boolean }> => {
           const current = await this.paymentRepo.findById(paymentId, tx);
           if (!current) {
             throw new PaymentNotFoundError(paymentId);
@@ -660,7 +695,8 @@ export class PaymentOrchestrator {
                 action: 'FAILED_PAYMENT_REFUND_IDEMPOTENT_HIT',
                 targetType: 'PAYMENT',
                 targetId: current.id,
-                reason: 'Payment is already Refunded; skipping duplicate release',
+                reason:
+                  'Payment is already Refunded; skipping duplicate release',
                 createdAt: now,
               },
               tx,
@@ -865,7 +901,10 @@ export class PaymentOrchestrator {
     }
 
     let agentAccountId: string | null = null;
-    if (command.agentAccountId !== undefined && command.agentAccountId !== null) {
+    if (
+      command.agentAccountId !== undefined &&
+      command.agentAccountId !== null
+    ) {
       if (typeof command.agentAccountId !== 'string') {
         throw new InvalidPaymentRequestError('agentAccountId must be a string');
       }
@@ -1003,7 +1042,9 @@ export class PaymentOrchestrator {
       );
     }
     if (quote.feePiasters < 0n || quote.commissionPiasters < 0n) {
-      throw new InvalidPaymentAmountError('Fee and commission cannot be negative');
+      throw new InvalidPaymentAmountError(
+        'Fee and commission cannot be negative',
+      );
     }
     if (
       quote.amountPiasters !== amountPiasters ||
@@ -1557,14 +1598,19 @@ export class PaymentOrchestrator {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const timeoutPromise = new Promise<{ readonly timedOut: true }>((resolve) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        resolve({ timedOut: true });
-      }, timeoutMs);
-    });
+    const timeoutPromise = new Promise<{ readonly timedOut: true }>(
+      (resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve({ timedOut: true });
+        }, timeoutMs);
+      },
+    );
 
-    let operationPromise: Promise<{ readonly timedOut: false; readonly value: T }>;
+    let operationPromise: Promise<{
+      readonly timedOut: false;
+      readonly value: T;
+    }>;
     try {
       operationPromise = Promise.resolve(operation(controller.signal)).then(
         (value) => ({
@@ -1625,7 +1671,9 @@ export class PaymentOrchestrator {
         targetType: 'PAYMENT',
         targetId: event.paymentId,
         reason:
-          error instanceof Error ? error.message : 'Notification dispatch error',
+          error instanceof Error
+            ? error.message
+            : 'Notification dispatch error',
         createdAt: event.occurredAt,
       });
     }

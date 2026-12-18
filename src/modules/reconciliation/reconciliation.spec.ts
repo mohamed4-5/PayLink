@@ -56,7 +56,10 @@ describe('compareSettlement', () => {
   });
 
   it('flags amount mismatches', () => {
-    const result = compareSettlement([row({ amountPiasters: 34_000n })], [payment({})]);
+    const result = compareSettlement(
+      [row({ amountPiasters: 34_000n })],
+      [payment({})],
+    );
     expect(result.differences[0]).toMatchObject({
       type: 'AMOUNT_MISMATCH',
       details: { fileAmountPiasters: '34000', paylinkAmountPiasters: '35000' },
@@ -69,14 +72,27 @@ describe('compareSettlement', () => {
   });
 
   it('flags a completed payment that the biller lists as failed', () => {
-    const result = compareSettlement([row({ status: 'FAILED' })], [payment({})]);
-    expect(result.differences[0].type).toBe('FAILED_AT_BILLER_COMPLETED_AT_PAYLINK');
+    const result = compareSettlement(
+      [row({ status: 'FAILED' })],
+      [payment({})],
+    );
+    expect(result.differences[0].type).toBe(
+      'FAILED_AT_BILLER_COMPLETED_AT_PAYLINK',
+    );
   });
 
   it('resolves an Unknown payment to Completed when the file lists it as paid', () => {
-    const result = compareSettlement([row({})], [payment({ state: 'UNKNOWN' })]);
+    const result = compareSettlement(
+      [row({})],
+      [payment({ state: 'UNKNOWN' })],
+    );
     expect(result.resolutions).toEqual([
-      { paymentId: 'p-1', reference: 'PAY-1', status: 'PAID', billerReference: 'B-1' },
+      {
+        paymentId: 'p-1',
+        reference: 'PAY-1',
+        status: 'PAID',
+        billerReference: 'B-1',
+      },
     ]);
     expect(result.differences).toEqual([]);
   });
@@ -112,15 +128,27 @@ describe('parseSettlementCsv', () => {
       'payment_reference,biller_reference,amount_egp,status\nPAY-1,B-1,350.00,PAID\nPAY-2,,12.5,failed\n',
     );
     expect(rows).toEqual([
-      { paymentReference: 'PAY-1', billerReference: 'B-1', amountPiasters: 35_000n, status: 'PAID' },
-      { paymentReference: 'PAY-2', billerReference: null, amountPiasters: 1_250n, status: 'FAILED' },
+      {
+        paymentReference: 'PAY-1',
+        billerReference: 'B-1',
+        amountPiasters: 35_000n,
+        status: 'PAID',
+      },
+      {
+        paymentReference: 'PAY-2',
+        billerReference: null,
+        amountPiasters: 1_250n,
+        status: 'FAILED',
+      },
     ]);
   });
 
   it('rejects a file with a bad header or bad row', () => {
     expect(() => parseSettlementCsv('a,b\n1,2')).toThrow(/header/);
     expect(() =>
-      parseSettlementCsv('payment_reference,biller_reference,amount_egp,status\nPAY-1,B,abc,PAID'),
+      parseSettlementCsv(
+        'payment_reference,biller_reference,amount_egp,status\nPAY-1,B,abc,PAID',
+      ),
     ).toThrow(/line 2/);
   });
 });

@@ -69,7 +69,10 @@ export function compareSettlement(
         type: 'MISSING_AT_PAYLINK',
         paymentReference: r.paymentReference,
         paymentId: null,
-        details: { fileStatus: r.status, fileAmountPiasters: r.amountPiasters.toString() },
+        details: {
+          fileStatus: r.status,
+          fileAmountPiasters: r.amountPiasters.toString(),
+        },
       });
       continue;
     }
@@ -101,7 +104,11 @@ export function compareSettlement(
         details: { paylinkState: p.state },
       });
     } else if (p.state === 'UNKNOWN' && p.retriesExhausted) {
-      resolutions.push({ paymentId: p.id, reference: p.reference, status: 'FAILED' });
+      resolutions.push({
+        paymentId: p.id,
+        reference: p.reference,
+        status: 'FAILED',
+      });
     }
   }
 
@@ -153,19 +160,28 @@ function classifyMatchedRow(r: SettlementRow, p: PaymentSnapshot): RowOutcome {
   return null;
 }
 
-const CSV_HEADER = ['payment_reference', 'biller_reference', 'amount_egp', 'status'];
+const CSV_HEADER = [
+  'payment_reference',
+  'biller_reference',
+  'amount_egp',
+  'status',
+];
 
 export function parseSettlementCsv(csv: string): SettlementRow[] {
   const lines = csv
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
-  const header = (lines.shift() ?? '').split(',').map((h) => h.trim().toLowerCase());
+  const header = (lines.shift() ?? '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase());
   if (header.join(',') !== CSV_HEADER.join(',')) {
     throw new Error(`Settlement file header must be: ${CSV_HEADER.join(',')}`);
   }
   return lines.map((line, index) => {
-    const [reference, billerReference, amount, status] = line.split(',').map((c) => c.trim());
+    const [reference, billerReference, amount, status] = line
+      .split(',')
+      .map((c) => c.trim());
     const normalizedStatus = (status ?? '').toUpperCase();
     try {
       if (!reference) throw new Error('missing payment_reference');

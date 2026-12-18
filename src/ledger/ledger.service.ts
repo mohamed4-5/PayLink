@@ -57,11 +57,7 @@ export class LedgerService {
 
     const walletKinds = await this.lockWallets(client, entries);
 
-    const balances = await this.getUserBalances(
-      client,
-      entries,
-      walletKinds,
-    );
+    const balances = await this.getUserBalances(client, entries, walletKinds);
 
     this.validateUserBalances(entries, walletKinds, balances);
 
@@ -73,9 +69,11 @@ export class LedgerService {
             group_id,
             entry_type,
             bucket,
-            amount_piasters
+            amount_piasters,
+            payment_id,
+            refund_request_id
           )
-          VALUES ($1, $2, $3, $4, $5)
+          VALUES ($1, $2, $3, $4, $5, $6, $7)
         `,
         [
           entry.walletId,
@@ -83,6 +81,8 @@ export class LedgerService {
           entry.entryType,
           entry.bucket,
           entry.amountPiasters,
+          entry.paymentId ?? null,
+          entry.refundRequestId ?? null,
         ],
       );
     }
@@ -139,9 +139,7 @@ export class LedgerService {
     const userWalletIds = [
       ...new Set(
         entries
-          .filter(
-            (entry) => walletKinds.get(entry.walletId) === 'USER',
-          )
+          .filter((entry) => walletKinds.get(entry.walletId) === 'USER')
           .map((entry) => entry.walletId),
       ),
     ];
@@ -163,10 +161,7 @@ export class LedgerService {
       );
 
       for (const row of result.rows) {
-        balances.set(
-          `${walletId}:${row.bucket}`,
-          BigInt(row.balance),
-        );
+        balances.set(`${walletId}:${row.bucket}`, BigInt(row.balance));
       }
     }
 
@@ -188,19 +183,14 @@ export class LedgerService {
       const key = `${entry.walletId}:${entry.bucket}`;
       const amount = BigInt(entry.amountPiasters);
 
-      changes.set(
-        key,
-        (changes.get(key) ?? 0n) + amount,
-      );
+      changes.set(key, (changes.get(key) ?? 0n) + amount);
     }
 
     for (const [key, change] of changes) {
       const currentBalance = balances.get(key) ?? 0n;
 
       if (currentBalance + change < 0n) {
-        throw new BadRequestException(
-          'Insufficient wallet balance.',
-        );
+        throw new BadRequestException('Insufficient wallet balance.');
       }
     }
   }

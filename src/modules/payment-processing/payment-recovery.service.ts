@@ -131,7 +131,12 @@ export class PaymentRecoveryService {
           await this.orchestrator.queryAndResolvePayment(payment.id, now);
           queriedSentToBillerIds.push(payment.id);
         } catch (error) {
-          await this.recordRecoveryError(payment.id, 'SentToBiller', error, now);
+          await this.recordRecoveryError(
+            payment.id,
+            'SentToBiller',
+            error,
+            now,
+          );
           skippedOrFailedIds.push(payment.id);
         }
       }

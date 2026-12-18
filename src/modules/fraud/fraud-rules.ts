@@ -85,7 +85,10 @@ export class AccountBlockedRule extends FraudRule {
     if (facts.accountStatus === 'BLOCKED') {
       return { reason: 'Account is blocked' };
     }
-    if (facts.blockedUntil && facts.blockedUntil.getTime() > request.now.getTime()) {
+    if (
+      facts.blockedUntil &&
+      facts.blockedUntil.getTime() > request.now.getTime()
+    ) {
       return {
         reason: `Account is temporarily blocked until ${facts.blockedUntil.toISOString()}`,
       };
@@ -125,7 +128,9 @@ export class VelocityRule extends FraudRule {
         reason: `More than ${this.limits.velocityMaxPayments} payments in ${
           this.limits.velocityWindowMs / 1000
         } seconds; account blocked for ${this.limits.velocityBlockMs / 60_000} minutes`,
-        blockAccountUntil: new Date(request.now.getTime() + this.limits.velocityBlockMs),
+        blockAccountUntil: new Date(
+          request.now.getTime() + this.limits.velocityBlockMs,
+        ),
       };
     }
     return null;

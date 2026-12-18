@@ -29,7 +29,8 @@ describe('PaymentRecoveryService', () => {
   let clock: FakeClockPort;
 
   const buildPayment = (
-    overrides: Partial<PaymentRecord> & Pick<PaymentRecord, 'id' | 'reference' | 'state'>,
+    overrides: Partial<PaymentRecord> &
+      Pick<PaymentRecord, 'id' | 'reference' | 'state'>,
   ): PaymentRecord => {
     const now = clock.now();
     return {
@@ -248,9 +249,9 @@ describe('PaymentRecoveryService', () => {
 
     const single = await recoveryService.recoverPayment('pay-init-1');
     expect(single.state).toBe(PaymentStatus.Rejected);
-    expect(audit.findByAction('RECOVERY_STRANDED_INITIATED_REJECTED')).toHaveLength(
-      1,
-    );
+    expect(
+      audit.findByAction('RECOVERY_STRANDED_INITIATED_REJECTED'),
+    ).toHaveLength(1);
 
     await paymentRepo.seedPayment(
       buildPayment({
