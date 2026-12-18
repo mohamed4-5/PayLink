@@ -60,9 +60,11 @@ describe('Fraud checks as a chain of responsibility', () => {
       chain.evaluate({ amountPiasters: 1_000_001n, now }, facts()).ruleName,
     ).toBe('AmountRangeRule');
     expect(chain.evaluate({ amountPiasters: 500n, now }, facts()).passed).toBe(true);
-    expect(chain.evaluate({ amountPiasters: 1_000_000n, now }, facts()).passed).toBe(
-      true,
-    );
+    // 10,000 EGP is above the basic daily limit, so use a verified account here
+    expect(
+      chain.evaluate({ amountPiasters: 1_000_000n, now }, facts({ verificationLevel: 'VERIFIED' }))
+        .passed,
+    ).toBe(true);
   });
 
   it('applies the 5,000 EGP daily limit to basic accounts', () => {
