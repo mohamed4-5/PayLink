@@ -520,6 +520,24 @@
         }
       }
     },
+    "/reconciliation/daily": {
+      "get": {
+        "tags": [
+          "Reconciliation"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get daily aggregated reconciliation report (FINANCE/ADMIN)",
+        "responses": {
+          "200": {
+            "description": "Daily reconciliation report"
+          }
+        }
+      }
+    },
     "/notifications": {
       "get": {
         "tags": [

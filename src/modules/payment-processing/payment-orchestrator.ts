@@ -79,7 +79,7 @@ export interface CallbackHandlingResult {
   readonly payment: PaymentRecord;
 }
 
-export type ResolutionSource = 'LIVE' | 'CALLBACK' | 'RECOVERY';
+export type ResolutionSource = 'LIVE' | 'CALLBACK' | 'RECOVERY' | 'RECONCILIATION';
 
 interface OutcomeResolution {
   readonly payment: PaymentRecord;
@@ -634,6 +634,30 @@ export class PaymentOrchestrator {
           : 'APPLIED',
       payment: resolution.payment,
     };
+  }
+
+  async resolveFromReconciliation(input: {
+    readonly reference: string;
+    readonly statusInFile: 'PAID' | 'FAILED';
+    readonly billerReference?: string | null;
+  }): Promise<PaymentRecord> {
+    const resolution = await this.resolveBillerOutcome(
+      input.reference,
+      input.statusInFile === 'PAID'
+        ? {
+            status: 'PAID',
+            billerReference: input.billerReference ?? undefined,
+            message: 'Resolved via settlement reconciliation file',
+          }
+        : {
+            status: 'FAILED',
+            errorCode: 'SETTLEMENT_FAILED',
+            message: 'Confirmed not paid in settlement reconciliation file',
+          },
+      'RECONCILIATION',
+    );
+    await this.emitNotificationIfNeeded(resolution);
+    return resolution.payment;
   }
 
   async refundFailedPayment(

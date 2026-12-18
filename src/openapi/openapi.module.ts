@@ -58,6 +58,7 @@ export const OPENAPI_DOCUMENT = {
     '/admin/reports/daily-totals': { get: { tags: ['Admin'], security: [{ bearerAuth: [] }], summary: 'Daily volume, fees, and commissions (ADMIN/FINANCE)', responses: { '200': { description: 'Daily totals' } } } },
     '/reconciliation/import': { post: { tags: ['Reconciliation'], security: [{ bearerAuth: [] }], summary: 'Import settlement file and compute differences (FINANCE/ADMIN)', responses: { '201': { description: 'Reconciliation report' } } } },
     '/reconciliation/reports/{fileId}': { get: { tags: ['Reconciliation'], security: [{ bearerAuth: [] }], summary: 'Get reconciliation report by file ID', responses: { '200': { description: 'Report' } } } },
+    '/reconciliation/daily': { get: { tags: ['Reconciliation'], security: [{ bearerAuth: [] }], summary: 'Get daily aggregated reconciliation report (FINANCE/ADMIN)', responses: { '200': { description: 'Daily reconciliation report' } } } },
     '/notifications': { get: { tags: ['Notifications'], summary: 'List notifications and retry status', responses: { '200': { description: 'Notifications' } } } },
     '/notifications/retry': { post: { tags: ['Notifications'], summary: 'Trigger retryPending for failed notifications', responses: { '200': { description: 'Retry summary' } } } },
   },

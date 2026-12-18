@@ -9,6 +9,7 @@ import {
   Optional,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -21,6 +22,8 @@ import { RolesGuard } from '../../accounts/roles.guard.js';
 import type { AuthUser } from '../../accounts/accounts.types.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { AuditService } from '../../shared/audit.service.js';
+import { PaymentOrchestrator } from '../payment-processing/payment-orchestrator.js';
+import { PaymentModule } from '../payment-processing/payment.module.js';
 import { PaymentStatus } from '../payment-processing/payment-state-machine.js';
 
 export type DifferenceType =
@@ -71,11 +74,38 @@ export interface InternalPaymentSnapshot {
   readonly state: PaymentStatus;
 }
 
+export interface ResolvedUnknownRecord {
+  readonly paymentId: string;
+  readonly paymentReference: string;
+  readonly statusInFile: 'PAID' | 'FAILED';
+  readonly resolvedState: PaymentStatus;
+}
+
+export interface SettlementPaymentResolver {
+  resolveFromReconciliation(input: {
+    readonly reference: string;
+    readonly statusInFile: 'PAID' | 'FAILED';
+    readonly billerReference?: string | null;
+  }): Promise<{ readonly state: PaymentStatus }>;
+}
+
 export interface ReconciliationReport {
   readonly fileId: string;
   readonly billerCode: string;
   readonly fileDate: string;
   readonly matchedCount: number;
+  readonly resolvedUnknowns: readonly ResolvedUnknownRecord[];
+  readonly differences: readonly ReconciliationDifferenceRecord[];
+}
+
+export interface DailyReconciliationReport {
+  readonly fileDate: string;
+  readonly billerCode: string | null;
+  readonly fileCount: number;
+  readonly matchedCount: number;
+  readonly resolvedUnknownCount: number;
+  readonly countsByType: Record<DifferenceType, number>;
+  readonly reports: readonly ReconciliationReport[];
   readonly differences: readonly ReconciliationDifferenceRecord[];
 }
 
@@ -87,6 +117,7 @@ export class ReconciliationService {
   constructor(
     @Optional() private readonly database?: DatabaseService,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly paymentOrchestrator?: PaymentOrchestrator,
   ) {}
 
   async importAndReconcile(
@@ -97,6 +128,7 @@ export class ReconciliationService {
     },
     internalPayments: readonly InternalPaymentSnapshot[],
     actorAccountId?: string,
+    resolverOverride?: SettlementPaymentResolver,
   ): Promise<ReconciliationReport> {
     const billerCode = input.billerCode?.trim().toUpperCase();
     if (!billerCode || !input.fileDate || !Array.isArray(input.rows)) {
@@ -138,6 +170,8 @@ export class ReconciliationService {
 
     const seenRefs = new Set<string>();
     const differences: ReconciliationDifferenceRecord[] = [];
+    const resolvedUnknowns: ResolvedUnknownRecord[] = [];
+    const resolver = resolverOverride ?? this.paymentOrchestrator;
     let matchedCount = 0;
 
     for (const row of rows) {
@@ -158,9 +192,48 @@ export class ReconciliationService {
         continue;
       }
 
+      if (internal.state === PaymentStatus.Unknown) {
+        if (row.statusInFile === 'PAID' && internal.amountPiasters !== row.amountPiasters) {
+          differences.push({
+            id: randomUUID(),
+            settlementFileId: fileId,
+            settlementFileRowId: row.id,
+            paymentId: internal.id,
+            paymentReference: internal.reference,
+            diffType: 'AMOUNT_MISMATCH',
+            status: 'OPEN',
+            createdAt: now,
+          });
+          continue;
+        }
+        const resolved = resolver
+          ? await resolver.resolveFromReconciliation({
+              reference: internal.reference,
+              statusInFile: row.statusInFile,
+              billerReference: row.billerReference,
+            })
+          : {
+              state:
+                row.statusInFile === 'PAID'
+                  ? PaymentStatus.Completed
+                  : PaymentStatus.Refunded,
+            };
+        resolvedUnknowns.push({
+          paymentId: internal.id,
+          paymentReference: internal.reference,
+          statusInFile: row.statusInFile,
+          resolvedState: resolved.state,
+        });
+        matchedCount += 1;
+        continue;
+      }
+
       if (
-        internal.state === PaymentStatus.Failed ||
-        internal.state === PaymentStatus.Refunded
+        ((internal.state === PaymentStatus.Failed ||
+          internal.state === PaymentStatus.Refunded) &&
+          row.statusInFile === 'PAID') ||
+        (internal.state === PaymentStatus.Completed &&
+          row.statusInFile === 'FAILED')
       ) {
         differences.push({
           id: randomUUID(),
@@ -216,6 +289,7 @@ export class ReconciliationService {
       billerCode,
       fileDate: input.fileDate,
       matchedCount,
+      resolvedUnknowns,
       differences,
     };
     this.reports.set(fileId, report);
@@ -226,7 +300,7 @@ export class ReconciliationService {
       action: 'RECONCILIATION_COMPLETED',
       targetType: 'SETTLEMENT_FILE',
       targetId: fileId,
-      reason: `Matched=${matchedCount}, Differences=${differences.length}`,
+      reason: `Matched=${matchedCount}, ResolvedUnknown=${resolvedUnknowns.length}, Differences=${differences.length}`,
       createdAt: now,
     });
 
@@ -239,6 +313,43 @@ export class ReconciliationService {
       throw new NotFoundException(`Reconciliation report not found: ${fileId}`);
     }
     return report;
+  }
+
+  getDailyReport(fileDate?: string, billerCode?: string): DailyReconciliationReport {
+    const targetDate = fileDate?.trim() || new Date().toISOString().slice(0, 10);
+    const normalizedBiller = billerCode?.trim().toUpperCase() || null;
+    const matchingReports = [...this.reports.values()].filter(
+      (r) =>
+        r.fileDate === targetDate &&
+        (!normalizedBiller || r.billerCode === normalizedBiller),
+    );
+    const countsByType: Record<DifferenceType, number> = {
+      MISSING: 0,
+      EXTRA: 0,
+      AMOUNT_MISMATCH: 0,
+      FAILED_IN_FILE: 0,
+    };
+    const allDifferences: ReconciliationDifferenceRecord[] = [];
+    let matchedCount = 0;
+    let resolvedUnknownCount = 0;
+    for (const r of matchingReports) {
+      matchedCount += r.matchedCount;
+      resolvedUnknownCount += r.resolvedUnknowns.length;
+      for (const d of r.differences) {
+        countsByType[d.diffType] += 1;
+        allDifferences.push(d);
+      }
+    }
+    return {
+      fileDate: targetDate,
+      billerCode: normalizedBiller,
+      fileCount: matchingReports.length,
+      matchedCount,
+      resolvedUnknownCount,
+      countsByType,
+      reports: matchingReports,
+      differences: allDifferences,
+    };
   }
 
   async loadInternalPaymentsFromDb(
@@ -358,10 +469,18 @@ export class ReconciliationController {
   getReport(@Param('fileId') fileId: string) {
     return this.recon.getReport(fileId);
   }
+
+  @Get('daily')
+  getDailyReport(
+    @Query('date') date?: string,
+    @Query('billerCode') billerCode?: string,
+  ) {
+    return this.recon.getDailyReport(date, billerCode);
+  }
 }
 
 @Module({
-  imports: [AccountsModule],
+  imports: [AccountsModule, PaymentModule],
   controllers: [ReconciliationController],
   providers: [ReconciliationService],
   exports: [ReconciliationService],
