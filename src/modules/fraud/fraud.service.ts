@@ -1,11 +1,13 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service.js';
+import { getStartOfDayInTimezone } from '../../shared/cairo-time.js';
 import {
   ConfigService,
   type LimitsConfig,
   type VelocityConfig,
 } from '../../shared/config.service.js';
 import { Money } from '../../shared/money.js';
+export { getStartOfDayInTimezone } from '../../shared/cairo-time.js';
 import type {
   FraudCheckContext,
   FraudCheckPort,
@@ -262,42 +264,6 @@ export class VelocityRule extends FraudRule {
     }
     return { passed: true };
   }
-}
-
-export function getStartOfDayInTimezone(date: Date, timeZone: string): Date {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  const datePart = formatter.format(date); // YYYY-MM-DD
-  const [year, month, day] = datePart.split('-').map(Number);
-
-  // Determine timezone offset at noon UTC on that date (handles DST transitions)
-  const noonUtc = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  const tzParts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hour12: false,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(noonUtc);
-  const getPart = (type: string) =>
-    Number(tzParts.find((p) => p.type === type)?.value ?? '0');
-  const localAsUtc = Date.UTC(
-    getPart('year'),
-    getPart('month') - 1,
-    getPart('day'),
-    getPart('hour') % 24,
-    getPart('minute'),
-    getPart('second'),
-  );
-  const offsetMs = localAsUtc - noonUtc.getTime();
-  return new Date(Date.UTC(year, month - 1, day, 0, 0, 0) - offsetMs);
 }
 
 export const FRAUD_DATA_SOURCE = Symbol('FRAUD_DATA_SOURCE');
