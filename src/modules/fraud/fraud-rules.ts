@@ -1,3 +1,5 @@
+import { piastersToEgp } from '../../shared/money.js';
+
 /**
  * Fraud checks (brief section 2.2 step 4 and 2.6).
  *
@@ -99,10 +101,14 @@ export class AmountRangeRule extends FraudRule {
   }
   protected check(request: FraudRequest) {
     if (request.amountPiasters < this.limits.minPaymentPiasters) {
-      return { reason: 'Amount is below the minimum single payment (5 EGP)' };
+      return {
+        reason: `Amount is below the minimum single payment (${piastersToEgp(this.limits.minPaymentPiasters)} EGP)`,
+      };
     }
     if (request.amountPiasters > this.limits.maxPaymentPiasters) {
-      return { reason: 'Amount is above the maximum single payment (10,000 EGP)' };
+      return {
+        reason: `Amount is above the maximum single payment (${piastersToEgp(this.limits.maxPaymentPiasters)} EGP)`,
+      };
     }
     return null;
   }
@@ -138,7 +144,7 @@ export class DailyLimitRule extends FraudRule {
         : this.limits.dailyLimitBasicPiasters;
     if (facts.spentTodayPiasters + request.amountPiasters > limit) {
       return {
-        reason: `Payment exceeds the daily limit for ${facts.verificationLevel.toLowerCase()} accounts`,
+        reason: `Payment exceeds the daily limit of ${piastersToEgp(limit)} EGP for ${facts.verificationLevel.toLowerCase()} accounts`,
       };
     }
     return null;
