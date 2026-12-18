@@ -10,90 +10,44 @@ import type {
   FeeQuote,
   FeeQuoteRequest,
 } from '../payment-processing/ports.js';
+import {
+  type FeeStrategy,
+  FixedFeeStrategy,
+  PercentageFeeStrategy,
+  PromotionFeeStrategy,
+  TieredFeeStrategy,
+} from './fee-strategies.js';
 
-export interface FeeStrategy {
-  fee(amount: Money, billerCode?: string, at?: Date): Money;
-}
+export {
+  type FeeStrategy,
+  FixedFeeStrategy,
+  PercentageFeeStrategy,
+  PromotionFeeStrategy,
+  TieredFeeStrategy,
+} from './fee-strategies.js';
 
-export class FixedFeeStrategy implements FeeStrategy {
-  constructor(private readonly fixedFee: Money) {}
-
-  fee(_amount: Money): Money {
-    return this.fixedFee;
-  }
-}
-
-export class PercentageFeeStrategy implements FeeStrategy {
-  constructor(
-    private readonly rateBps: number,
-    private readonly minFee: Money,
-  ) {}
-
-  fee(amount: Money): Money {
-    const calculated = amount.bps(this.rateBps);
-    return Money.max(calculated, this.minFee);
-  }
-}
-
-export class TieredFeeStrategy implements FeeStrategy {
-  constructor(
-    private readonly threshold: Money,
-    private readonly lowTierFee: Money,
-    private readonly highTierFee: Money,
-  ) {}
-
-  fee(amount: Money): Money {
-    return amount.compareTo(this.threshold) <= 0
-      ? this.lowTierFee
-      : this.highTierFee;
-  }
-}
-
-export class PromotionFeeStrategy implements FeeStrategy {
-  constructor(
-    private readonly baseStrategy: FeeStrategy,
-    private readonly promotion: PromotionConfig,
-  ) {}
-
-  fee(amount: Money, billerCode?: string, at?: Date): Money {
-    if (
-      this.promotion.enabled &&
-      billerCode &&
-      billerCode.toUpperCase() === this.promotion.billerCode.toUpperCase() &&
-      at !== undefined
-    ) {
-      const time = at.getTime();
-      const start = new Date(this.promotion.startAt).getTime();
-      const end = new Date(this.promotion.endAt).getTime();
-      if (time >= start && time <= end) {
-        return Money.ZERO;
-      }
-    }
-    return this.baseStrategy.fee(amount, billerCode, at);
-  }
-}
+const NO_PROMOTION: PromotionConfig = {
+  enabled: false,
+  billerCode: '',
+  startAt: '1970-01-01T00:00:00.000Z',
+  endAt: '1970-01-01T00:00:00.000Z',
+};
 
 @Injectable()
 export class FeeService implements FeePort {
   constructor(private readonly configService: ConfigService) {}
 
   async quote(request: FeeQuoteRequest): Promise<FeeQuote> {
-    const rules =
-      await this.configService.get<Record<string, FeeRuleConfig>>('fee_rules');
-    const promotion = await this.configService.get<PromotionConfig>(
-      'promotion',
-      {
-        enabled: false,
-        billerCode: '',
-        startAt: '1970-01-01T00:00:00.000Z',
-        endAt: '1970-01-01T00:00:00.000Z',
-      },
-    );
+    const [rules, promotion] = await Promise.all([
+      this.configService.get<Record<string, FeeRuleConfig>>('fee_rules'),
+      this.configService.get<PromotionConfig>('promotion', NO_PROMOTION),
+    ]);
 
     const category = this.resolveCategory(request.serviceCode);
-    const rule = rules[category];
-    const baseStrategy = this.buildStrategy(category, rule);
-    const strategy = new PromotionFeeStrategy(baseStrategy, promotion);
+    const strategy = new PromotionFeeStrategy(
+      this.buildStrategy(category, rules[category]),
+      promotion,
+    );
 
     const amount = Money.fromPiasters(request.amountPiasters);
     const fee = strategy.fee(amount, request.billerCode, request.at);
