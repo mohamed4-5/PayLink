@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { InvalidPaymentRequestError } from './ports.js';
 
 export interface IdempotentPayloadInput {
   readonly customerAccountId: string;
@@ -15,31 +16,51 @@ export type IdempotencyDecision =
   | { readonly status: 'IN_PROGRESS' }
   | { readonly status: 'REPLAY'; readonly paymentId: string };
 
-function stableValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(stableValue);
+function canonicalSerialize(value: unknown): string {
+  if (typeof value === 'bigint') {
+    return JSON.stringify(`${value.toString()}n`);
   }
-  if (value !== null && typeof value === 'object') {
-    const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      sorted[key] = stableValue((value as Record<string, unknown>)[key]);
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      throw new InvalidPaymentRequestError(
+        'Non-finite numeric value is not permitted in payment payload',
+      );
     }
-    return sorted;
+    return JSON.stringify(value);
   }
-  return typeof value === 'bigint' ? value.toString() : value;
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) {
+      throw new InvalidPaymentRequestError(
+        'Invalid Date is not permitted in payment payload',
+      );
+    }
+    return JSON.stringify(value.toISOString());
+  }
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value
+      .map((item) => (item === undefined ? 'null' : canonicalSerialize(item)))
+      .join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries
+    .map(([k, v]) => `${JSON.stringify(k)}:${canonicalSerialize(v)}`)
+    .join(',')}}`;
 }
 
 export function canonicalRequestHash(payload: IdempotentPayloadInput): string {
-  const canonical = JSON.stringify(
-    stableValue({
-      customerAccountId: payload.customerAccountId,
-      agentAccountId: payload.agentAccountId ?? null,
-      billerCode: payload.billerCode.trim().toUpperCase(),
-      serviceCode: payload.serviceCode.trim().toUpperCase(),
-      amountPiasters: payload.amountPiasters.toString(),
-      billFields: payload.billFields,
-    }),
-  );
+  const canonical = canonicalSerialize({
+    customerAccountId: payload.customerAccountId,
+    agentAccountId: payload.agentAccountId ?? null,
+    billerCode: payload.billerCode.trim().toUpperCase(),
+    serviceCode: payload.serviceCode.trim().toUpperCase(),
+    amountPiasters: payload.amountPiasters,
+    billFields: payload.billFields,
+  });
   return createHash('sha256').update(canonical).digest('hex');
 }
 

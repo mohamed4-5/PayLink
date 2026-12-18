@@ -1,5 +1,9 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  IdempotencyHelper,
+  canonicalRequestHash,
+} from './idempotency.helper.js';
 import {
   IllegalStateTransitionError,
   PaymentEvent,
@@ -130,8 +134,11 @@ export class PaymentOrchestrator {
     rawCommand: ProcessPaymentCommand,
   ): Promise<ProcessPaymentResult> {
     const command = this.validateAndNormalizeCommand(rawCommand);
-    const requestHash = this.hashPayload(command);
-    const idemScopeKey = `${command.customerAccountId}::${command.idempotencyKey}`;
+    const requestHash = canonicalRequestHash(command);
+    const idemScopeKey = IdempotencyHelper.scopeKey(
+      command.customerAccountId,
+      command.idempotencyKey,
+    );
 
     return this.withIdempotencyQueue(idemScopeKey, async () => {
       const fastCheck = await this.idempotency.lookup({
@@ -906,56 +913,6 @@ export class PaymentOrchestrator {
       amountPiasters: command.amountPiasters,
       billFields: command.billFields,
     };
-  }
-
-  private hashPayload(command: ProcessPaymentCommand): string {
-    const normalized = this.canonicalSerialize({
-      customerAccountId: command.customerAccountId,
-      agentAccountId: command.agentAccountId ?? null,
-      billerCode: command.billerCode,
-      serviceCode: command.serviceCode,
-      amountPiasters: command.amountPiasters,
-      billFields: command.billFields,
-    });
-    return createHash('sha256').update(normalized).digest('hex');
-  }
-
-  private canonicalSerialize(value: unknown): string {
-    if (typeof value === 'bigint') {
-      return JSON.stringify(`${value.toString()}n`);
-    }
-    if (typeof value === 'number') {
-      if (!Number.isFinite(value)) {
-        throw new InvalidPaymentRequestError(
-          'Non-finite numeric value is not permitted in payment payload',
-        );
-      }
-      return JSON.stringify(value);
-    }
-    if (value instanceof Date) {
-      if (Number.isNaN(value.getTime())) {
-        throw new InvalidPaymentRequestError(
-          'Invalid Date is not permitted in payment payload',
-        );
-      }
-      return JSON.stringify(value.toISOString());
-    }
-    if (value === null || typeof value !== 'object') {
-      return JSON.stringify(value);
-    }
-    if (Array.isArray(value)) {
-      return `[${value
-        .map((item) =>
-          item === undefined ? 'null' : this.canonicalSerialize(item),
-        )
-        .join(',')}]`;
-    }
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b));
-    return `{${entries
-      .map(([k, v]) => `${JSON.stringify(k)}:${this.canonicalSerialize(v)}`)
-      .join(',')}}`;
   }
 
   private async withIdempotencyQueue<T>(
