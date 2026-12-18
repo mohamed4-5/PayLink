@@ -4,6 +4,16 @@ import { BillerAdapterFactory } from './biller-adapter.factory.js';
 import { BillerGatewayService } from './biller-gateway.service.js';
 import type { BillerAdapter } from './biller-adapter.interface.js';
 
+function urlOf(input: string | URL | Request): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
+
+function bodyText(init?: RequestInit): string {
+  return typeof init?.body === 'string' ? init.body : '';
+}
+
 describe('BillerIntegration (Adapter + Factory)', () => {
   let config: ConfigService;
   let factory: BillerAdapterFactory;
@@ -26,12 +36,12 @@ describe('BillerIntegration (Adapter + Factory)', () => {
 
   it('ElectroCo v1 adapter handles inquire, pay, and query in EGP pounds', async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = String(input);
+      const url = urlOf(input);
       if (url.endsWith('/v1/inquire')) {
         return new Response(JSON.stringify({ amountEgp: '150.00' }), { status: 200 });
       }
       if (url.endsWith('/v1/pay')) {
-        const body = JSON.parse(String(init?.body ?? '{}')) as { amountEgp: string; ref: string };
+        const body = JSON.parse(bodyText(init) || '{}') as { amountEgp: string; ref: string };
         expect(body.amountEgp).toBe('150.00');
         expect(body.ref).toBe('R1');
         return new Response(JSON.stringify({ status: 'PAID', billerRef: 'ELEC-123' }), { status: 200 });
@@ -51,7 +61,7 @@ describe('BillerIntegration (Adapter + Factory)', () => {
 
   it('AquaCo SOAP XML adapter handles inquiry, refusal error codes, and success', async () => {
     const fetchMock = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
-      const xml = String(init?.body ?? '');
+      const xml = bodyText(init);
       if (xml.includes('<WaterInquiry>')) {
         return new Response('<soap:Envelope><soap:Body><WaterInquiryResponse><duePiasters>20000</duePiasters></WaterInquiryResponse></soap:Body></soap:Envelope>', { status: 200 });
       }
@@ -78,7 +88,7 @@ describe('BillerIntegration (Adapter + Factory)', () => {
 
   it('TopUpNet async adapter returns UNKNOWN on accepted', async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      const url = String(input);
+      const url = urlOf(input);
       if (url.endsWith('/v1/topup/quote')) {
         return new Response(JSON.stringify({ amountPiasters: '5000' }), { status: 200 });
       }
