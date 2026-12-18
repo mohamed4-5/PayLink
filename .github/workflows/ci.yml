@@ -55,8 +55,8 @@ jobs:
       - name: Build Application
         run: npm run build
 
-      - name: Run Unit Tests
-        run: npm test
+      - name: Run Unit Tests with Coverage Gate (>= 70%)
+        run: npm run test:cov
 
       - name: Run Database Migrations
         run: npm run db:migrate
