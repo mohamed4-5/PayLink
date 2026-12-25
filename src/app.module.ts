@@ -1,14 +1,19 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
-import { AppService } from './app.service.js';
 import { DatabaseModule } from './database/database.module.js';
-import { PaymentModule } from './modules/payment-processing/payment.module.js';
 import { AccountsModule } from './accounts/accounts.module.js';
 import { LedgerModule } from './ledger/ledger.module.js';
+import { CoreModule } from './app-wiring/core.module.js';
+import { ApiModule } from './app-wiring/api.module.js';
 
 @Module({
-  imports: [DatabaseModule, PaymentModule, AccountsModule, LedgerModule],
+  imports: [
+    DatabaseModule,
+    CoreModule,
+    AccountsModule,
+    LedgerModule,
+    ApiModule,
+  ],
   controllers: [AppController],
-  providers: [AppService],
 })
 export class AppModule {}

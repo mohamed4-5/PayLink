@@ -1,3 +1,18 @@
+# PayLink local stack: docker compose up --build
+# Development defaults only; override with a .env file (never committed).
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-paylink_pass}@db:5432/${POSTGRES_DB:-paylink_db}
+  JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-change-me-0123456789}
+  ADMIN_PHONE: ${ADMIN_PHONE:-+201000000001}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin-Pass-2026}
+  MOCK_BILLERS_URL: http://mock-billers:4010
+  PAYLINK_CALLBACK_BASE_URL: http://app:3000
+  BILLER_CALLBACK_TOKEN: ${BILLER_CALLBACK_TOKEN:-dev-callback-token}
+  ELECTROCO_API_VERSION: ${ELECTROCO_API_VERSION:-v2}
+  ELECTROCO_V2_SECRET: ${ELECTROCO_V2_SECRET:-dev-electroco-v2-secret}
+  BILLER_TIMEOUT_MS: ${BILLER_TIMEOUT_MS:-10000}
+
 services:
   db:
     image: postgres:16-alpine
@@ -7,20 +22,75 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-paylink_db}
     ports:
       - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-paylink} -d $${POSTGRES_DB:-paylink_db}"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
-  app:
-    build: .
-    ports:
-      - "3000:3000"
-    environment:
-      NODE_ENV: production
-      PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-paylink_pass}@db:5432/${POSTGRES_DB:-paylink_db}
+  migrate:
+    image: paylink-app:${APP_TAG:-latest}
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_TAG:-latest}
+    command: ["node", "node_modules/node-pg-migrate/bin/node-pg-migrate.js", "up"]
+    environment: *app-env
+    healthcheck:
+      disable: true
     depends_on:
       db:
         condition: service_healthy
+    restart: "no"
+
+  mock-billers:
+    image: paylink-mock-billers:${APP_TAG:-latest}
+    build: ./mock-billers
+    environment:
+      ELECTROCO_V2_SECRET: ${ELECTROCO_V2_SECRET:-dev-electroco-v2-secret}
+      TOPUPNET_CALLBACK_DELAY_MS: ${TOPUPNET_CALLBACK_DELAY_MS:-5000}
+    ports:
+      - "4010:4010"
+
+  app:
+    image: paylink-app:${APP_TAG:-latest}
+    environment: *app-env
+    ports:
+      - "3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mock-billers:
+        condition: service_started
+    restart: unless-stopped
+
+  notifications-worker:
+    image: paylink-app:${APP_TAG:-latest}
+    command: ["node", "dist/workers/main.js"]
+    environment:
+      <<: *app-env
+      WORKER: notifications
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  reconciliation-worker:
+    image: paylink-app:${APP_TAG:-latest}
+    command: ["node", "dist/workers/main.js"]
+    environment:
+      <<: *app-env
+      WORKER: reconciliation
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  pgdata:

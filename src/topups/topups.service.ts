@@ -7,10 +7,7 @@ import {
 import { DatabaseService } from '../database/database.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import type { LedgerEntryInput } from '../ledger/ledger.types.js';
-import type {
-  TopUpRequest,
-  TopUpResult,
-} from './topups.types.js';
+import type { TopUpRequest, TopUpResult } from './topups.types.js';
 
 interface AccountRecord {
   id: string;
@@ -57,10 +54,7 @@ export class TopUpsService implements OnModuleInit {
     customerAccountId: string,
     request: TopUpRequest,
   ): Promise<TopUpResult> {
-    if (
-      !request ||
-      !['CARD', 'AGENT_CASH'].includes(request.method)
-    ) {
+    if (!request || !['CARD', 'AGENT_CASH'].includes(request.method)) {
       throw new BadRequestException('Invalid top-up method.');
     }
 
@@ -68,9 +62,7 @@ export class TopUpsService implements OnModuleInit {
       typeof request.amountPiasters !== 'string' ||
       !/^[1-9]\d*$/.test(request.amountPiasters)
     ) {
-      throw new BadRequestException(
-        'Top-up amount must be greater than zero.',
-      );
+      throw new BadRequestException('Top-up amount must be greater than zero.');
     }
 
     const amount = BigInt(request.amountPiasters);
@@ -81,9 +73,7 @@ export class TopUpsService implements OnModuleInit {
 
     await this.validateAccount(customerAccountId, 'CUSTOMER');
 
-    const customerWallet = await this.getWallet(
-      customerAccountId,
-    );
+    const customerWallet = await this.getWallet(customerAccountId);
 
     const feeConfig = await this.getFeeConfig();
     const fee = this.calculateFee(amount, feeConfig);
@@ -105,13 +95,9 @@ export class TopUpsService implements OnModuleInit {
     if (request.method === 'CARD') {
       await this.validateCard(request.cardNumber);
 
-      const externalWallet = await this.getSystemWallet(
-        'EXTERNAL_FUNDING',
-      );
+      const externalWallet = await this.getSystemWallet('EXTERNAL_FUNDING');
 
-      const revenueWallet = await this.getSystemWallet(
-        'PLATFORM_REVENUE',
-      );
+      const revenueWallet = await this.getSystemWallet('PLATFORM_REVENUE');
 
       entries.push(
         {
@@ -134,23 +120,14 @@ export class TopUpsService implements OnModuleInit {
           request.agentAccountId,
         )
       ) {
-        throw new BadRequestException(
-          'A valid agent account ID is required.',
-        );
+        throw new BadRequestException('A valid agent account ID is required.');
       }
 
-      await this.validateAccount(
-        request.agentAccountId,
-        'AGENT',
-      );
+      await this.validateAccount(request.agentAccountId, 'AGENT');
 
-      const agentWallet = await this.getWallet(
-        request.agentAccountId,
-      );
+      const agentWallet = await this.getWallet(request.agentAccountId);
 
-      const revenueWallet = await this.getSystemWallet(
-        'PLATFORM_REVENUE',
-      );
+      const revenueWallet = await this.getSystemWallet('PLATFORM_REVENUE');
 
       entries.push(
         {
@@ -169,24 +146,23 @@ export class TopUpsService implements OnModuleInit {
     }
 
     return this.database.transaction(async (client) => {
-        const transaction =
-            await this.ledgerService.recordTransactionWithClient(
-            client,
-            entries,
-            );
+      const transaction = await this.ledgerService.recordTransactionWithClient(
+        client,
+        entries,
+      );
 
-        const auditReason = [
-            `Top-up via ${request.method}`,
-            `amount_piasters=${amount}`,
-            `fee_piasters=${fee}`,
-            `total_piasters=${total}`,
-            ...(request.method === 'AGENT_CASH'
-            ? [`agent_account_id=${request.agentAccountId}`]
-            : []),
-        ].join('; ');
+      const auditReason = [
+        `Top-up via ${request.method}`,
+        `amount_piasters=${amount}`,
+        `fee_piasters=${fee}`,
+        `total_piasters=${total}`,
+        ...(request.method === 'AGENT_CASH'
+          ? [`agent_account_id=${request.agentAccountId}`]
+          : []),
+      ].join('; ');
 
-        await client.query(
-            `
+      await client.query(
+        `
             INSERT INTO audit_logs (
                 actor_account_id,
                 action,
@@ -196,25 +172,25 @@ export class TopUpsService implements OnModuleInit {
             )
             VALUES ($1, $2, $3, $4, $5)
             `,
-            [
-            customerAccountId,
-            `TOP_UP_${request.method}`,
-            'LEDGER_GROUP',
-            transaction.groupId,
-            auditReason,
-            ],
-        );
+        [
+          customerAccountId,
+          `TOP_UP_${request.method}`,
+          'LEDGER_GROUP',
+          transaction.groupId,
+          auditReason,
+        ],
+      );
 
-        return {
-            groupId: transaction.groupId,
-            method: request.method,
-            amountPiasters: amount.toString(),
-            feePiasters: fee.toString(),
-            totalPiasters: total.toString(),
-            status: 'COMPLETED',
-        };
-        });
-    }
+      return {
+        groupId: transaction.groupId,
+        method: request.method,
+        amountPiasters: amount.toString(),
+        feePiasters: fee.toString(),
+        totalPiasters: total.toString(),
+        status: 'COMPLETED',
+      };
+    });
+  }
 
   private async validateAccount(
     accountId: string,
@@ -242,9 +218,7 @@ export class TopUpsService implements OnModuleInit {
     }
   }
 
-  private async getWallet(
-    accountId: string,
-  ): Promise<WalletRecord> {
+  private async getWallet(accountId: string): Promise<WalletRecord> {
     const result = await this.database.query<WalletRecord>(
       `
         SELECT id
@@ -277,9 +251,7 @@ export class TopUpsService implements OnModuleInit {
     );
 
     if (!result.rows[0]) {
-      throw new NotFoundException(
-        `System wallet ${kind} not found.`,
-      );
+      throw new NotFoundException(`System wallet ${kind} not found.`);
     }
 
     return result.rows[0];
@@ -311,10 +283,7 @@ export class TopUpsService implements OnModuleInit {
     return config;
   }
 
-  private calculateFee(
-    amount: bigint,
-    config: TopUpFeeConfig,
-  ): bigint {
+  private calculateFee(amount: bigint, config: TopUpFeeConfig): bigint {
     const rate = BigInt(config.rate_bps);
 
     // Round half-up to the nearest piaster.
@@ -322,18 +291,11 @@ export class TopUpsService implements OnModuleInit {
 
     const minimumFee = BigInt(config.min_fee_piasters);
 
-    return percentageFee < minimumFee
-      ? minimumFee
-      : percentageFee;
+    return percentageFee < minimumFee ? minimumFee : percentageFee;
   }
 
-  private async validateCard(
-    cardNumber: string | undefined,
-  ): Promise<void> {
-    if (
-      typeof cardNumber !== 'string' ||
-      !/^\d{12,19}$/.test(cardNumber)
-    ) {
+  private async validateCard(cardNumber: string | undefined): Promise<void> {
+    if (typeof cardNumber !== 'string' || !/^\d{12,19}$/.test(cardNumber)) {
       throw new BadRequestException('Invalid card number.');
     }
 
@@ -350,9 +312,7 @@ export class TopUpsService implements OnModuleInit {
     const declinedCards = result.rows[0]?.config_value ?? [];
 
     if (declinedCards.includes(cardNumber)) {
-      throw new BadRequestException(
-        'Card payment was declined.',
-      );
+      throw new BadRequestException('Card payment was declined.');
     }
   }
 }

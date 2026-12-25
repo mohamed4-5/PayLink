@@ -167,12 +167,7 @@ export interface InMemoryLedgerEntry {
   readonly walletKey: string;
   readonly paymentId: string | null;
   readonly entryType:
-    | 'TOP_UP'
-    | 'HOLD'
-    | 'RELEASE'
-    | 'CHARGE'
-    | 'FEE'
-    | 'COMMISSION';
+    'TOP_UP' | 'HOLD' | 'RELEASE' | 'CHARGE' | 'FEE' | 'COMMISSION';
   readonly bucket: 'AVAILABLE' | 'HELD';
   readonly amountPiasters: bigint;
   readonly createdAt: Date;
@@ -570,10 +565,7 @@ export class InMemoryWalletPort implements WalletPort {
       Omit<InMemoryLedgerEntry, 'id' | 'groupId' | 'createdAt'>
     >,
   ): void {
-    const total = items.reduce(
-      (sum, item) => sum + item.amountPiasters,
-      0n,
-    );
+    const total = items.reduce((sum, item) => sum + item.amountPiasters, 0n);
     if (total !== 0n) {
       throw new Error(
         `Ledger group ${groupId} does not balance to 0n (got ${total.toString()}n)`,

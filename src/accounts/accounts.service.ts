@@ -21,7 +21,7 @@ export class AccountsService {
     private readonly database: DatabaseService,
     private readonly jwtService: JwtService,
     private readonly walletsService: WalletsService,
-) {}
+  ) {}
 
   private validatePhone(phone: string): boolean {
     return /^\+?[0-9]{7,15}$/.test(phone);
@@ -48,37 +48,35 @@ export class AccountsService {
   }
 
   async register(dto: RegisterDto) {
-  if (
-    typeof dto.name !== 'string' ||
-    typeof dto.phone !== 'string' ||
-    typeof dto.password !== 'string'
-  ) {
-    throw new BadRequestException('Invalid registration data.');
-  }
+    if (
+      typeof dto.name !== 'string' ||
+      typeof dto.phone !== 'string' ||
+      typeof dto.password !== 'string'
+    ) {
+      throw new BadRequestException('Invalid registration data.');
+    }
 
-  const name = dto.name.trim();
-  const phone = dto.phone.trim();
+    const name = dto.name.trim();
+    const phone = dto.phone.trim();
 
-  if (name.length < 2 || name.length > 120) {
-    throw new BadRequestException('Name must be 2 to 120 characters.');
-  }
+    if (name.length < 2 || name.length > 120) {
+      throw new BadRequestException('Name must be 2 to 120 characters.');
+    }
 
-  if (!this.validatePhone(phone)) {
-    throw new BadRequestException('Invalid phone number.');
-  }
+    if (!this.validatePhone(phone)) {
+      throw new BadRequestException('Invalid phone number.');
+    }
 
-  if (!this.validatePassword(dto.password)) {
-    throw new BadRequestException(
-      'Password must be 8 to 72 bytes long.',
-    );
-  }
+    if (!this.validatePassword(dto.password)) {
+      throw new BadRequestException('Password must be 8 to 72 bytes long.');
+    }
 
-  const passwordHash = await bcrypt.hash(dto.password, 12);
+    const passwordHash = await bcrypt.hash(dto.password, 12);
 
-  try {
-    const account = await this.database.transaction(async (client) => {
-      const result = await client.query<AccountResponse>(
-        `
+    try {
+      const account = await this.database.transaction(async (client) => {
+        const result = await client.query<AccountResponse>(
+          `
           INSERT INTO accounts (name, phone, password_hash, role)
           VALUES ($1, $2, $3, 'CUSTOMER')
           RETURNING
@@ -90,37 +88,34 @@ export class AccountsService {
             status,
             created_at
         `,
-        [name, phone, passwordHash],
-      );
+          [name, phone, passwordHash],
+        );
 
-      const createdAccount = result.rows[0];
+        const createdAccount = result.rows[0];
 
-      await this.walletsService.createUserWallet(
-        client,
-        createdAccount.id,
-      );
+        await this.walletsService.createUserWallet(client, createdAccount.id);
 
-      return createdAccount;
-    });
+        return createdAccount;
+      });
 
-    return {
-      message: 'Account created successfully.',
-      account,
-      access_token: await this.createToken(account),
-    };
-  } catch (error) {
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      error.code === '23505'
-    ) {
-      throw new ConflictException('Phone number is already registered.');
+      return {
+        message: 'Account created successfully.',
+        account,
+        access_token: await this.createToken(account),
+      };
+    } catch (error) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === '23505'
+      ) {
+        throw new ConflictException('Phone number is already registered.');
+      }
+
+      throw error;
     }
-
-    throw error;
   }
-}
 
   async login(dto: LoginDto) {
     if (
