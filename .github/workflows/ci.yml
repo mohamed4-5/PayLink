@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   build-and-test:
-    name: Build, lint, test, coverage, images
+    name: build-and-test
     runs-on: ubuntu-latest
 
     env:
