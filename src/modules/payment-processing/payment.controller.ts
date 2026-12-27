@@ -73,7 +73,9 @@ export class PaymentController {
         billFields: body.billFields,
       });
 
-      res.status(this.resolveCreateStatusCode(result.payment.state, result.replayed));
+      res.status(
+        this.resolveCreateStatusCode(result.payment.state, result.replayed),
+      );
       return {
         replayed: result.replayed,
         payment: toPaymentResponseDto(result.payment),
@@ -172,4 +174,3 @@ export class PaymentController {
     return error instanceof Error ? error : new Error(String(error));
   }
 }
-

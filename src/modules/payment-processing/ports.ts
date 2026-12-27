@@ -212,7 +212,10 @@ export interface IdempotencyPort {
       readonly now: Date;
     },
     tx?: TransactionContext,
-  ): Promise<Exclude<IdempotencyReservationResult, { readonly status: 'RESERVED' }> | null>;
+  ): Promise<Exclude<
+    IdempotencyReservationResult,
+    { readonly status: 'RESERVED' }
+  > | null>;
 
   reserve(
     params: {
@@ -382,7 +385,9 @@ export interface PaymentRepositoryPort {
     input: ScheduleUnknownRetryInput,
     tx?: TransactionContext,
   ): Promise<PaymentRecord>;
-  getStateHistory(paymentId: string): Promise<readonly PaymentStateChangeRecord[]>;
+  getStateHistory(
+    paymentId: string,
+  ): Promise<readonly PaymentStateChangeRecord[]>;
   /**
    * PostgreSQL implementations should query `ORDER BY updated_at ASC LIMIT $limit`
    * with `FOR UPDATE SKIP LOCKED` to distribute recovery safely across workers.

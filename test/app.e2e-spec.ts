@@ -24,10 +24,8 @@ describe('PayLink API (e2e)', () => {
   });
 
   it('GET /health should return OK', async () => {
-    await request(app!.getHttpServer())
-      .get('/health')
-      .expect(200)
-      .expect({ status: 'ok' });
+    const res = await request(app!.getHttpServer()).get('/health').expect(200);
+    expect(res.body).toMatchObject({ status: 'ok', database: 'up' });
   });
 
   it('should register, create wallet, login, and access profile', async () => {

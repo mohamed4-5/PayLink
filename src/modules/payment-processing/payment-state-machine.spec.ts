@@ -62,11 +62,7 @@ describe('PaymentStateMachine', () => {
         PaymentStatus.Completed,
       ],
       [PaymentStatus.Unknown, PaymentEvent.LateRefused, PaymentStatus.Failed],
-      [
-        PaymentStatus.Failed,
-        PaymentEvent.HoldReleased,
-        PaymentStatus.Refunded,
-      ],
+      [PaymentStatus.Failed, PaymentEvent.HoldReleased, PaymentStatus.Refunded],
     ];
 
     for (const [from, event, expected] of validByEvent) {
@@ -136,9 +132,9 @@ describe('PaymentStateMachine', () => {
   it('safely rejects Object.prototype key names and formats event(NONE) fallback', () => {
     const protoKeys = ['toString', 'constructor', 'valueOf', '__proto__'];
     for (const key of protoKeys) {
-      expect(() =>
-        machine.getState(key as unknown as PaymentStatus),
-      ).toThrow(IllegalStateTransitionError);
+      expect(() => machine.getState(key as unknown as PaymentStatus)).toThrow(
+        IllegalStateTransitionError,
+      );
       expect(() =>
         machine.transition(
           PaymentStatus.Initiated,
@@ -160,4 +156,3 @@ describe('PaymentStateMachine', () => {
     expect(fallbackErr.message).toContain('event(NONE)');
   });
 });
-

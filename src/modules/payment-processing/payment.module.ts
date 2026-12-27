@@ -74,6 +74,12 @@ export type PortProviderOverride<T> =
 
 export interface PaymentModuleOptions {
   readonly imports?: ModuleMetadata['imports'];
+  /**
+   * When false the module exposes no HTTP controller; the application then
+   * uses the authenticated PaymentsApiController instead. Defaults to true so
+   * the module stays testable on its own with in-memory ports.
+   */
+  readonly exposeController?: boolean;
   readonly config?: Partial<PaymentProcessingConfig>;
   readonly walletPort?: PortProviderOverride<WalletPort>;
   readonly billerGatewayPort?: PortProviderOverride<BillerGatewayPort>;
@@ -138,7 +144,11 @@ function createDefaultProviders(
     PaymentStateMachine,
     PaymentOrchestrator,
     PaymentRecoveryService,
-    buildProvider<WalletPort>(WALLET_PORT, options.walletPort, InMemoryWalletPort),
+    buildProvider<WalletPort>(
+      WALLET_PORT,
+      options.walletPort,
+      InMemoryWalletPort,
+    ),
     buildProvider<BillerGatewayPort>(
       BILLER_GATEWAY_PORT,
       options.billerGatewayPort,
@@ -176,11 +186,7 @@ function createDefaultProviders(
       options.notificationPort,
       InMemoryNotificationPort,
     ),
-    buildProvider<ClockPort>(
-      CLOCK_PORT,
-      options.clockPort,
-      defaultClockClass,
-    ),
+    buildProvider<ClockPort>(CLOCK_PORT, options.clockPort, defaultClockClass),
     {
       provide: PAYMENT_CONFIG,
       useValue: {
@@ -206,7 +212,8 @@ export class PaymentModule {
     return {
       module: PaymentModule,
       imports: options.imports ?? [],
-      controllers: [PaymentController],
+      controllers:
+        options.exposeController === false ? [] : [PaymentController],
       providers: createDefaultProviders(options, SystemClockPort),
       exports: [
         PaymentStateMachine,

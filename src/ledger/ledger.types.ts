@@ -15,6 +15,8 @@ export interface LedgerEntryInput {
   entryType: LedgerEntryType;
   bucket: LedgerBucket;
   amountPiasters: string;
+  paymentId?: string | null;
+  refundRequestId?: string | null;
 }
 
 export interface LedgerTransactionResult {

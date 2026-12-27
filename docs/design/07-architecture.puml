@@ -1,0 +1,67 @@
+@startuml 07-architecture
+title PayLink - Phase 2 architecture (hexagonal modular monolith + event-driven workers)
+skinparam shadowing false
+skinparam componentStyle rectangle
+
+actor Customer
+actor Agent
+actor "Support / Admin / Finance" as Staff
+
+node "app container (NestJS API)" {
+  component "Payments API\n(payments-api)" as API
+  component "Admin / Support /\nReconciliation API" as ADMINAPI
+  package "Payment Processing (hexagon)" {
+    component "PaymentOrchestrator" as ORCH
+    component "PaymentStateMachine\n(State)" as SM
+    interface "ports.ts" as PORTS
+  }
+  component "Fees\n(Strategy)" as FEES
+  component "Fraud\n(Chain of Responsibility)" as FRAUD
+  component "Biller Integration\n(Adapter + Factory)" as BI
+  component "Accounts & Wallet\nLedgerService" as WALLET
+  component "Biller Catalog" as CAT
+  component "Outbox publisher\n(Observer subject)" as PUB
+  component "PostgreSQL adapters" as PG
+}
+
+node "notifications-worker" {
+  component "NotificationDispatcher\nSMS / Push channels" as NOTIF
+}
+node "reconciliation-worker" {
+  component "ReconciliationService\n+ Unknown re-query job" as RECON
+}
+
+database "PostgreSQL\n(ledger, payments,\noutbox_events, ...)" as DB
+node "mock-billers" {
+  component "ElectroCo v1/v2 (REST, signed)" as EL
+  component "AquaCo (SOAP XML)" as AQ
+  component "TopUpNet (async)" as TN
+  component "SMS / Push providers" as SMS
+}
+
+Customer --> API
+Agent --> API
+Staff --> ADMINAPI
+API --> ORCH
+ORCH --> SM
+ORCH --> PORTS
+PORTS <|.. PG
+PORTS <|.. FEES
+PORTS <|.. FRAUD
+PORTS <|.. BI
+PORTS <|.. PUB
+PG --> WALLET
+PG --> DB
+CAT --> DB
+ADMINAPI --> CAT
+ADMINAPI --> DB : settlement file +\nsettlement.received event
+BI --> EL
+BI --> AQ
+BI --> TN
+TN ..> API : callback (token)
+PUB --> DB : payment.completed /\nfailed / unknown
+DB --> NOTIF : outbox (SKIP LOCKED)
+DB --> RECON : outbox (SKIP LOCKED)
+NOTIF --> SMS
+RECON --> ORCH : resolve Unknown\n(in worker process)
+@enduml

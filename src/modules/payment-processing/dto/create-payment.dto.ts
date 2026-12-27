@@ -28,7 +28,9 @@ export const createPaymentSchema = {
   '~standard': {
     version: 1 as const,
     vendor: 'paylink',
-    validate(value: unknown):
+    validate(
+      value: unknown,
+    ):
       | { readonly value: ValidatedCreatePaymentInput }
       | { readonly issues: ReadonlyArray<ValidationIssue> } {
       if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -123,4 +125,3 @@ export const createPaymentSchema = {
     },
   },
 };
-

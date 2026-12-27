@@ -27,7 +27,9 @@ export const billerCallbackSchema = {
   '~standard': {
     version: 1 as const,
     vendor: 'paylink',
-    validate(value: unknown):
+    validate(
+      value: unknown,
+    ):
       | { readonly value: ValidatedBillerCallbackInput }
       | { readonly issues: ReadonlyArray<ValidationIssue> } {
       if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -91,4 +93,3 @@ export const billerCallbackSchema = {
     },
   },
 };
-

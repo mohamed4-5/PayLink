@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { NotFoundException, InternalServerErrorException } from '@nestjs/common';
+import {
+  NotFoundException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { WalletsService } from './wallets.service.js';
 
@@ -38,10 +41,7 @@ describe('WalletsService', () => {
         query: vi.fn().mockResolvedValue({ rows: [wallet] }),
       };
 
-      const result = await service.createUserWallet(
-        client as any,
-        'account-1',
-      );
+      const result = await service.createUserWallet(client as any, 'account-1');
 
       expect(result).toEqual(wallet);
       expect(client.query).toHaveBeenCalledWith(
@@ -64,17 +64,15 @@ describe('WalletsService', () => {
 
       database.query.mockResolvedValue({ rows: [wallet] });
 
-      await expect(
-        service.getUserWallet('account-1'),
-      ).resolves.toEqual(wallet);
+      await expect(service.getUserWallet('account-1')).resolves.toEqual(wallet);
     });
 
     it('throws when wallet does not exist', async () => {
       database.query.mockResolvedValue({ rows: [] });
 
-      await expect(
-        service.getUserWallet('account-1'),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.getUserWallet('account-1')).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 
@@ -82,7 +80,8 @@ describe('WalletsService', () => {
     it('initializes system wallets successfully', async () => {
       database.transaction.mockImplementation(async (callback: any) => {
         const client = {
-          query: vi.fn()
+          query: vi
+            .fn()
             .mockResolvedValueOnce({ rows: [] })
             .mockResolvedValueOnce({
               rows: [{ id: 'system-1', role: 'SYSTEM' }],
@@ -115,9 +114,9 @@ describe('WalletsService', () => {
         return callback(client);
       });
 
-      await expect(
-        service.onModuleInit(),
-      ).rejects.toThrow(InternalServerErrorException);
+      await expect(service.onModuleInit()).rejects.toThrow(
+        InternalServerErrorException,
+      );
     });
   });
 });

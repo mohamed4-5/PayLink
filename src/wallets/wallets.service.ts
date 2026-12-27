@@ -8,10 +8,7 @@ import type { PoolClient } from 'pg';
 import { randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcrypt';
 import { DatabaseService } from '../database/database.service.js';
-import type {
-  WalletBalance,
-  WalletResponse,
-} from './wallets.types.js';
+import type { WalletBalance, WalletResponse } from './wallets.types.js';
 
 @Injectable()
 export class WalletsService implements OnModuleInit {
@@ -22,10 +19,7 @@ export class WalletsService implements OnModuleInit {
   }
 
   private async initializeSystemWallets(): Promise<void> {
-    const passwordHash = await bcrypt.hash(
-      randomBytes(32).toString('hex'),
-      12,
-    );
+    const passwordHash = await bcrypt.hash(randomBytes(32).toString('hex'), 12);
 
     await this.database.transaction(async (client) => {
       await client.query(
@@ -113,9 +107,7 @@ export class WalletsService implements OnModuleInit {
 
       if (
         wallets.rows.length !== 2 ||
-        wallets.rows.some(
-          (wallet) => wallet.account_id !== systemAccount.id,
-        )
+        wallets.rows.some((wallet) => wallet.account_id !== systemAccount.id)
       ) {
         throw new InternalServerErrorException(
           'System wallets are missing or owned by another account.',
@@ -141,9 +133,7 @@ export class WalletsService implements OnModuleInit {
   }
 
   async getUserWallet(accountId: string) {
-    const result = await this.database.query<
-      WalletResponse & WalletBalance
-    >(
+    const result = await this.database.query<WalletResponse & WalletBalance>(
       `
         SELECT
           w.id,
@@ -179,5 +169,25 @@ export class WalletsService implements OnModuleInit {
     }
 
     return wallet;
+  }
+
+  async getTransactions(accountId: string, limit: number, offset: number) {
+    const lim =
+      Number.isInteger(limit) && limit > 0 && limit <= 100 ? limit : 20;
+    const off = Number.isInteger(offset) && offset >= 0 ? offset : 0;
+    const result = await this.database.query(
+      `
+        SELECT le.group_id, le.entry_type, le.bucket, le.amount_piasters::text,
+               p.reference AS payment_reference, le.created_at
+        FROM ledger_entries le
+        JOIN wallets w ON w.id = le.wallet_id
+        LEFT JOIN payments p ON p.id = le.payment_id
+        WHERE w.account_id = $1 AND w.kind = 'USER'
+        ORDER BY le.created_at DESC, le.id
+        LIMIT $2 OFFSET $3
+      `,
+      [accountId, lim, off],
+    );
+    return { items: result.rows, limit: lim, offset: off };
   }
 }

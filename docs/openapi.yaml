@@ -1,0 +1,996 @@
+openapi: 3.0.3
+info:
+  title: PayLink API
+  version: 2.0.0
+  description: Bill payment and wallet backend. All money is integer piasters sent as strings. 37 operations.
+servers:
+- url: http://localhost:3000
+paths:
+  /health:
+    get:
+      tags:
+      - System
+      summary: Liveness and database readiness
+      responses:
+        '200':
+          description: Healthy
+        '503':
+          description: Database down
+      security: []
+  /auth/register:
+    post:
+      tags:
+      - Accounts
+      summary: Register a customer (basic level, empty wallet)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Created, returns access_token
+        '409':
+          description: Phone already registered
+      security: []
+  /auth/login:
+    post:
+      tags:
+      - Accounts
+      summary: Log in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '201':
+          description: Returns access_token
+        '401':
+          description: Invalid credentials or blocked
+      security: []
+  /auth/me:
+    get:
+      tags:
+      - Accounts
+      summary: My profile
+      security:
+      - &id001
+        bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /wallets/me:
+    get:
+      tags:
+      - Wallet
+      summary: 'My wallet: available and held balance computed from the ledger'
+      security:
+      - *id001
+      responses:
+        '200':
+          description: Wallet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wallet'
+        '401':
+          description: Missing or invalid token
+  /wallets/me/transactions:
+    get:
+      tags:
+      - Wallet
+      summary: My ledger history, newest first
+      security:
+      - *id001
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 1-100, default 20
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: string
+        description: default 0
+  /topups:
+    post:
+      tags:
+      - Wallet
+      summary: Top up by simulated card or agent cash
+      security:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TopUpRequest'
+      responses:
+        '201':
+          description: Completed top-up
+        '400':
+          description: Invalid amount, method or declined card
+        '401':
+          description: Missing or invalid token
+  /billers:
+    get:
+      tags:
+      - Biller Catalog
+      summary: Active billers, services and required input fields
+      responses:
+        '200':
+          description: OK
+      security: []
+  /billers/{code}:
+    get:
+      tags:
+      - Biller Catalog
+      summary: One active biller
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+      security: []
+  /bills/inquiry:
+    post:
+      tags:
+      - Payments
+      summary: 'Bill inquiry: amount due, fee and total'
+      security:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InquiryRequest'
+      responses:
+        '200':
+          description: Quote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InquiryResponse'
+        '400':
+          description: Invalid fields or biller unavailable
+        '401':
+          description: Missing or invalid token
+  /payments:
+    post:
+      tags:
+      - Payments
+      summary: Pay a bill from the wallet (idempotent)
+      description: Customers pay for themselves (customer taken from the token). Agents pay for a customer by giving customerAccountId
+        and earn commission. Repeating the same Idempotency-Key with the same body returns the first result (replayed=true);
+        a different body returns 409.
+      security:
+      - *id001
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 120
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+      responses:
+        '200':
+          description: Completed, or replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResult'
+        '202':
+          description: 'Unknown: being processed, money held'
+        '422':
+          description: Rejected or Failed/Refunded, with reason
+        '409':
+          description: Idempotency conflict
+        '400':
+          description: Invalid request
+        '401':
+          description: Missing or invalid token
+    get:
+      tags:
+      - Payments
+      summary: My payments (as customer or agent)
+      security:
+      - *id001
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 1-100
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+  /payments/{reference}:
+    get:
+      tags:
+      - Payments
+      summary: Payment with its state history (owner, paying agent or staff)
+      security:
+      - *id001
+      parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Payment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '404':
+          description: Not found
+        '401':
+          description: Missing or invalid token
+  /payments/{reference}/refund-requests:
+    post:
+      tags:
+      - Payments
+      summary: Request a refund of a completed payment
+      security:
+      - *id001
+      parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        '201':
+          description: Pending refund request
+        '400':
+          description: Payment not completed
+        '409':
+          description: Request already exists
+        '401':
+          description: Missing or invalid token
+  /payments/callbacks/{billerCode}:
+    post:
+      tags:
+      - Biller callbacks
+      summary: Asynchronous biller result (TopUpNet)
+      parameters:
+      - name: billerCode
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: X-Callback-Token
+        in: header
+        required: false
+        schema:
+          type: string
+        description: Shared secret (or ?token=)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: 'Biller format, e.g. TopUpNet {ref, status: success|failed, topup_id, reason}'
+      responses:
+        '200':
+          description: outcome APPLIED or IGNORED_DUPLICATE
+        '401':
+          description: Bad token
+        '404':
+          description: Unknown reference
+      security: []
+  /admin/billers:
+    get:
+      tags:
+      - Admin
+      summary: All billers including disabled ones
+      security:
+      - *id001
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+    post:
+      tags:
+      - Admin
+      summary: Add a biller with services
+      security:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillerCreate'
+      responses:
+        '201':
+          description: Created
+        '409':
+          description: Exists
+        '401':
+          description: Missing or invalid token
+  /admin/billers/{code}:
+    patch:
+      tags:
+      - Admin
+      summary: Edit or disable a biller
+      security:
+      - *id001
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                active:
+                  type: boolean
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /admin/billers/{code}/services:
+    post:
+      tags:
+      - Admin
+      summary: Add a service
+      security:
+      - *id001
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceInput'
+      responses:
+        '201':
+          description: Created
+        '401':
+          description: Missing or invalid token
+  /admin/billers/{code}/services/{service}:
+    patch:
+      tags:
+      - Admin
+      summary: Edit a service (amounts, fields, active)
+      security:
+      - *id001
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: service
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceInput'
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /admin/billers/NET_CO/batch-file:
+    get:
+      tags:
+      - Admin
+      summary: NetCo daily batch CSV of queued payments
+      security:
+      - *id001
+      responses:
+        '200':
+          description: CSV
+          content:
+            text/csv: {}
+        '401':
+          description: Missing or invalid token
+  /admin/accounts:
+    post:
+      tags:
+      - Admin
+      summary: Create an agent, support, finance or admin account
+      security:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffAccount'
+      responses:
+        '201':
+          description: Created
+        '401':
+          description: Missing or invalid token
+  /admin/accounts/{id}/verify:
+    post:
+      tags:
+      - Admin
+      summary: Upgrade a customer to VERIFIED
+      security:
+      - *id001
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /admin/config:
+    get:
+      tags:
+      - Admin
+      summary: Business rules (fees, limits, notification retry)
+      security:
+      - *id001
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /admin/config/{key}:
+    put:
+      tags:
+      - Admin
+      summary: Change a business rule without redeploying (validated and audited)
+      security:
+      - *id001
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Saved
+        '400':
+          description: Invalid value
+        '401':
+          description: Missing or invalid token
+  /admin/reports/daily-totals:
+    get:
+      tags:
+      - Admin
+      summary: Daily totals per biller
+      security:
+      - *id001
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+      parameters:
+      - name: date
+        in: query
+        required: false
+        schema:
+          type: string
+        description: YYYY-MM-DD, Cairo day
+  /admin/audit-logs:
+    get:
+      tags:
+      - Admin
+      summary: Audit log (admin, finance)
+      security:
+      - *id001
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+      - name: action
+        in: query
+        required: false
+        schema:
+          type: string
+        description: filter by action
+  /support/payments/{reference}:
+    get:
+      tags:
+      - Support
+      summary: Payment with history, ledger entries, notifications, audit trail
+      security:
+      - *id001
+      parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /support/accounts/{id}/block:
+    post:
+      tags:
+      - Support
+      summary: Block an account
+      security:
+      - *id001
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /support/accounts/{id}/unblock:
+    post:
+      tags:
+      - Support
+      summary: Unblock an account
+      security:
+      - *id001
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /support/refund-requests:
+    get:
+      tags:
+      - Support
+      summary: Pending refund requests
+      security:
+      - *id001
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /support/refund-requests/{id}/approve:
+    post:
+      tags:
+      - Support
+      summary: 'Approve: REFUND and COMMISSION_REVERSAL ledger entries'
+      security:
+      - *id001
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /support/refund-requests/{id}/reject:
+    post:
+      tags:
+      - Support
+      summary: Reject a refund request
+      security:
+      - *id001
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /reconciliation/settlement-files:
+    get:
+      tags:
+      - Reconciliation
+      summary: Imported settlement files
+      security:
+      - *id001
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+    post:
+      tags:
+      - Reconciliation
+      summary: Upload a settlement file (processed by the reconciliation worker)
+      security:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementUpload'
+      responses:
+        '202':
+          description: Accepted
+        '400':
+          description: Bad CSV
+        '401':
+          description: Missing or invalid token
+  /reconciliation/settlement-files/{id}/report:
+    get:
+      tags:
+      - Reconciliation
+      summary: Difference report
+      security:
+      - *id001
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+  /reconciliation/settlement-files/{id}/run:
+    post:
+      tags:
+      - Reconciliation
+      summary: Run reconciliation now
+      security:
+      - *id001
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Missing or invalid token
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required:
+      - name
+      - phone
+      - password
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+          example: '+201012345678'
+        password:
+          type: string
+          minLength: 8
+    LoginRequest:
+      type: object
+      required:
+      - phone
+      - password
+      properties:
+        phone:
+          type: string
+        password:
+          type: string
+    Wallet:
+      type: object
+      properties:
+        id:
+          type: string
+        available_piasters: &id002
+          type: string
+          pattern: ^[0-9]+$
+          example: '35000'
+          description: Integer piasters as a string (1 EGP = 100 piasters)
+        held_piasters: *id002
+    TopUpRequest:
+      type: object
+      required:
+      - method
+      - amountPiasters
+      properties:
+        method:
+          type: string
+          enum:
+          - CARD
+          - AGENT_CASH
+        amountPiasters: *id002
+        cardNumber:
+          type: string
+        agentAccountId:
+          type: string
+          format: uuid
+    InquiryRequest:
+      type: object
+      required:
+      - billerCode
+      - serviceCode
+      - billFields
+      properties:
+        billerCode:
+          type: string
+          example: ELECTRO_CO
+        serviceCode:
+          type: string
+          example: ELEC_BILL
+        billFields:
+          type: object
+          example:
+            meterNumber: '12345678'
+        amountPiasters:
+          type: string
+          pattern: ^[0-9]+$
+          example: '35000'
+          description: Only for billers without live inquiry (TopUpNet, NetCo)
+    InquiryResponse:
+      type: object
+      properties:
+        amountEgp:
+          type: string
+          example: '350.00'
+        feeEgp:
+          type: string
+          example: '2.50'
+        totalEgp:
+          type: string
+          example: '352.50'
+        amountPiasters: *id002
+        feePiasters: *id002
+        totalPiasters: *id002
+        inquirySupported:
+          type: boolean
+    PaymentRequest:
+      type: object
+      required:
+      - billerCode
+      - serviceCode
+      - billFields
+      properties:
+        billerCode:
+          type: string
+        serviceCode:
+          type: string
+        amountPiasters: *id002
+        amountEgp:
+          type: string
+          example: '350.00'
+        billFields:
+          type: object
+        customerAccountId:
+          type: string
+          format: uuid
+          description: Agents only
+    Payment:
+      type: object
+      properties:
+        id:
+          type: string
+        reference:
+          type: string
+        state:
+          type: string
+          enum:
+          - INITIATED
+          - FUNDS_HELD
+          - SENT_TO_BILLER
+          - COMPLETED
+          - FAILED
+          - UNKNOWN
+          - REJECTED
+          - REFUNDED
+        amountPiasters: *id002
+        feePiasters: *id002
+        commissionPiasters: *id002
+        totalPiasters: *id002
+        failureReason:
+          type: string
+          nullable: true
+        retryAttempt:
+          type: integer
+        nextRetryAt:
+          type: string
+          nullable: true
+        stateHistory:
+          type: array
+          items:
+            type: object
+    PaymentResult:
+      type: object
+      properties:
+        replayed:
+          type: boolean
+        message:
+          type: string
+        payment:
+          $ref: '#/components/schemas/Payment'
+    ServiceInput:
+      type: object
+      properties:
+        code:
+          type: string
+        category:
+          type: string
+          example: WATER
+        minAmountPiasters: *id002
+        maxAmountPiasters: *id002
+        requireExactAmount:
+          type: boolean
+        inputFields:
+          type: object
+        active:
+          type: boolean
+    BillerCreate:
+      type: object
+      required:
+      - code
+      - name
+      - protocol
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        protocol:
+          type: string
+        category:
+          type: string
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceInput'
+    StaffAccount:
+      type: object
+      required:
+      - name
+      - phone
+      - password
+      - role
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+        password:
+          type: string
+        role:
+          type: string
+          enum:
+          - AGENT
+          - SUPPORT
+          - ADMIN
+          - FINANCE
+    SettlementUpload:
+      type: object
+      required:
+      - billerCode
+      - fileDate
+      - csv
+      properties:
+        billerCode:
+          type: string
+        fileDate:
+          type: string
+          example: '2026-12-18'
+        csv:
+          type: string
+          example: 'payment_reference,biller_reference,amount_egp,status
+
+            PAY-...,E-1,350.00,PAID
+
+            '
